@@ -160,3 +160,34 @@ def test_store_eval_runs_crud_duplicate_and_overwrite(tmp_path: Path) -> None:
 
         with pytest.raises(KeyError, match="not found"):
             store.get_eval_run("missing")
+
+
+def test_store_read_only_mode_and_reopen_sidecar_permissions(tmp_path: Path) -> None:
+    missing = tmp_path / "does-not-exist.db"
+    with pytest.raises(FileNotFoundError, match="not found"):
+        TraceStore(missing, read_only=True)
+    assert not missing.exists()
+
+    db = tmp_path / "ro.db"
+    with TraceStore(db) as store:
+        store.save_trace(TraceRecord(func_name="ask", answer="Hello."))
+
+    # Reopening in writable mode must tighten loose WAL/SHM sidecars to 0o600.
+    wal_sidecar = Path(f"{db}-wal")
+    if os.name == "posix":
+        wal_sidecar.touch()
+        wal_sidecar.chmod(0o644)
+    with TraceStore(db) as store:
+        if os.name == "posix" and wal_sidecar.exists():
+            assert stat.S_IMODE(wal_sidecar.stat().st_mode) == 0o600
+        assert len(store.list_traces()) == 1
+
+    if os.name == "posix":
+        db.chmod(0o444)
+    try:
+        with TraceStore(db, read_only=True) as ro_store:
+            assert len(ro_store.list_traces()) == 1
+            assert ro_store.list_eval_run_summaries() == ()
+    finally:
+        if os.name == "posix":
+            db.chmod(0o600)

@@ -24,7 +24,7 @@ from veridiff import (
 
 
 def test_package_version() -> None:
-    assert __version__ == "0.1.7"
+    assert __version__ == "0.1.8"
 
 
 def test_verification_config_privacy_and_local_defaults() -> None:

@@ -46,6 +46,11 @@ def test_auroc_ece_and_binary_metrics() -> None:
 def test_ragtruth_span_parsing_and_claim_alignment() -> None:
     spans = parse_ragtruth_spans('[{"start": 10, "end": 25, "label_type": "Evident Conflict"}]')
     assert spans == ((10, 25, "Evident Conflict"),)
+    # Python-literal single-quoted fallback & invalid span filtering.
+    assert parse_ragtruth_spans(
+        "[{'start': 2, 'end': 8, 'label_type': 'Baseless Info'}, "
+        "{'start': 10, 'end': 10}, {'start': True, 'end': 5}]"
+    ) == ((2, 8, "Baseless Info"),)
     assert parse_ragtruth_spans("[]") == ()
     assert parse_ragtruth_spans(None) == ()
 

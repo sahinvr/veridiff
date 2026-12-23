@@ -1,13 +1,13 @@
-# VeriDiff Release Roadmap (`v0.1.0` → `v0.1.7` → `v0.2.0`)
+# VeriDiff Release Roadmap (`v0.1.0` → `v0.1.8` → `v0.2.0`)
 
-VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: every phase in the `v0.1.x` series (`v0.1.0` through `v0.1.7`) is implemented atomically, verified, documented with exact commit/test proof, and (where required) independently audited before advancing to the next patch version. The **`v0.2.0`** cycle starts only after **`v0.1.7`** is complete and publicly released.
+VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: every phase in the `v0.1.x` series (`v0.1.0` through `v0.1.8`) is implemented atomically, verified, documented with exact commit/test proof, and (where required) independently audited before advancing to the next patch version. The **`v0.2.0`** cycle starts only after **`v0.1.8`** is complete and publicly released.
 
 ## Active Status
 
-- **Current version:** `v0.1.7`
-- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7`
-- **Next:** `v0.2.0` (Post-`v0.1` audit & hardening backlog — begins after `v0.1.7` tag & public release)
-- **Target completion for `v0.1` cycle:** `v0.1.7` (public GitHub release)
+- **Current version:** `v0.1.8`
+- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7`, `v0.1.8`
+- **Next:** `v0.2.0` (Optional post-`v0.1` enhancements — begins after `v0.1.8` tag & public release)
+- **Target completion for `v0.1` cycle:** `v0.1.8` (public GitHub release)
 
 ---
 
@@ -22,7 +22,8 @@ VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: e
 | **`v0.1.4`** | Phase 4 | Decision Engine, Layer 3 & SDK | `engine.py`, optional `layers/llm_judge.py` (OFF by default), calibrated `tau_low`/`tau_high` gate, `verify()` SDK | `eval-code-auditor` | Done | 104 tests, 93.73% cov (`llm_judge.py` 95%, `engine.py` 93%); live `verify()` `411.9 ms`, `peak_rss=443.1 MB`, `$0.0000`; `PASS` (after P1 `numeric_note` PII fix) |
 | **`v0.1.5`** | Phase 5 | Local SQLite `@trace`, PII & CLI | `store.py` (`.veridiff/traces.db`), `trace.py` (`--redact-pii`), `eval.py`, `cli.py` (`verify`, `eval run`, `eval diff`, CI exit-code gate) | `eval-code-auditor` | Done | 118 tests, 92.76% cov (`store.py` 96%, `eval.py` 90%, `cli.py` 89%, `trace.py` 86%); live CLI `eval diff` exit code `1`, `peak_rss=429.3–457.8 MB`; `PASS` |
 | **`v0.1.6`** | Phase 6 | FastAPI & Split-Pane Web UI/UX | `server.py` + `static/` (`veridiff ui`, Scroll-to-Evidence, Decision Card, 3 demos, visual `Eval Diff`, Dark/Light, `j`/`k`, JSON/MD export) | `eval-code-auditor` | Done | `82a6234` — 126 tests, 92.28% cov; live browser verified (`Peak RSS=434–456 MB`, 0 JS/CSP/network errors); CI `✓`; `PASS` |
-| **`v0.1.7`** | Phase 7 | Scientific Benchmark & Release | `RAGTruth` / `HaluEval` / 28-case TR field benchmark, `dev`-only calibration, held-out 5-way ablation, failure taxonomy, `dev`-validated `ingest`/`engine` refinements | `eval-code-auditor` | Done | 133 tests, 92.31% cov, `mypy --strict` across 37 files; `RAGTruth test` `local_hybrid` Resp MF1 `0.643` / AUROC `0.674`; `HaluEval` MF1 `0.729` / AUROC `0.739`; EN standalone RSS `454.1 MB` (`<500 MB`); `PASS WITH NOTES` |
+| **`v0.1.7`** | Phase 7 | Scientific Benchmark & Release | `RAGTruth` / `HaluEval` / 28-case TR field benchmark, `dev`-only calibration, held-out 5-way ablation, failure taxonomy, `dev`-validated `ingest`/`engine` refinements | `eval-code-auditor` | Done | `343d004` — 133 tests, 92.31% cov, `mypy --strict` across 37 files; `RAGTruth test` `local_hybrid` Resp MF1 `0.643` / AUROC `0.674`; `HaluEval` MF1 `0.729` / AUROC `0.739`; EN standalone RSS `454.1 MB` (`<500 MB`); `PASS WITH NOTES` |
+| **`v0.1.8`** | Phase 7b | Pre-Release Hardening Patch | Security `Origin` guard & pre-parse `413` cap, XOR `ExportMarkdownRequest`, async text upload decode, SQLite `?mode=ro` + sidecar `0o600` on reopen, short-QA claim preservation, strict `ingest_markdown` wrapper check, IPv6 URL brackets, Markdown `\n` escaping, benchmark harness & CI `mypy` alignment | `eval-code-auditor` | Done | 141 tests, 92.79% cov (`server.py` 91%, `store.py` 96%, `decompose.py` 94%); no-`pyarrow` CI check OK; `PASS WITH NOTES` |
 
 ---
 
@@ -36,7 +37,7 @@ Every `v0.1.N` release follows the exact same strict exit gate:
    ```bash
    ruff check .
    ruff format --check .
-   mypy src tests
+   mypy src tests benchmarks
    HF_HUB_OFFLINE=1 pytest -v --cov=veridiff --cov-report=term-missing --cov-fail-under=85
    ```
 4. **Mandatory Per-Phase Review & Status Check:** After **every** version (`v0.1.4`–`v0.1.7` and every `v0.2.x` release), run a read-only `eval-code-auditor` review + full status check (including live smoke test when applicable) and resolve blocking/high findings **before** advancing to the next version.
@@ -58,13 +59,13 @@ Full held-out results and failure taxonomy are published in [benchmarks/results/
 
 ---
 
-## Queued `v0.2.x` Backlog (Starts After `v0.1.7`)
+## Queued `v0.2.x` Backlog (Starts After `v0.1.8`)
 
-Once `v0.1.7` is tagged and published, development shifts to `v0.2.x` in the same sequential style:
+Once `v0.1.8` is tagged and published, development shifts to `v0.2.x` in the same sequential style:
 
 | Version | Scope | Summary |
 | :--- | :--- | :--- |
-| **`v0.2.0`** | Post-`v0.1` Audit & Hardening | Ruthless external-style audit and P0/P1 fixes across security, calibration, privacy boundaries, and edge cases (incl. `v0.1.2` P3 notes: lowercase `b`/`t` plain-number suffixes, invalid named dates like `31 Feb 2026`, NFD offset note; and `v0.1.6` deferred P2/P3 notes: loopback `Origin`/`Host` guard, async non-PDF upload decode, pre-parse JSON body cap, SQLite `?mode=ro` read-only opens + sidecar `0o600` tightening on reopen, IPv6 `::1` URL brackets, Markdown `\n` table cell escaping, strict XOR `ExportMarkdownRequest`, `MemoryError -> 507` & `_ScorerPool` switch tests) |
+| **`v0.2.0`** | Post-`v0.1` Audit & Hardening | Optional remaining polish (incl. `v0.1.2` P3 notes: lowercase `b`/`t` plain-number suffixes, invalid named dates like `31 Feb 2026`, NFD offset note; chunked/malformed `Content-Length` handling, async inline JSON ingestion, main DB reopen `chmod`, optional live Layer 3 judge benchmark with API key) |
 | **`v0.2.1`** | Advanced Document Parsing | Scanned PDF OCR support and complex table extraction |
 | **`v0.2.2`** | Hybrid Retrieval & Decomposition | ONNX dense-embedding hybrid retrieval (`retrieval_mode="hybrid"`) and optional LLM claim decomposition (`decompose_mode="llm"`) |
 | **`v0.2.3`** | Harder Reasoning & TR Expansion | Multi-hop and cross-sentence coreference handling plus an expanded Turkish field evaluation set |

@@ -11,10 +11,11 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -131,10 +132,16 @@ class ExportMarkdownRequest(_StrictApiModel):
 
     @model_validator(mode="after")
     def _validate_payload(self) -> ExportMarkdownRequest:
-        if self.kind == "verify" and self.report is None:
-            raise ValueError("kind='verify' requires 'report'.")
-        if self.kind == "eval_diff" and self.diff is None:
-            raise ValueError("kind='eval_diff' requires 'diff'.")
+        if self.kind == "verify":
+            if self.report is None:
+                raise ValueError("kind='verify' requires 'report'.")
+            if self.diff is not None:
+                raise ValueError("Provide only 'report' or 'diff', matching 'kind'.")
+        elif self.kind == "eval_diff":
+            if self.diff is None:
+                raise ValueError("kind='eval_diff' requires 'diff'.")
+            if self.report is not None:
+                raise ValueError("Provide only 'report' or 'diff', matching 'kind'.")
         return self
 
 
@@ -678,6 +685,28 @@ async def _read_upload_limited(upload: UploadFile, max_bytes: int) -> bytes:
     return bytes(buf)
 
 
+def _ingest_text_upload_bytes(
+    data: bytes,
+    *,
+    suffix: str,
+    safe_name: str,
+    max_upload_bytes: int,
+) -> tuple[SourceChunk, ...]:
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"File '{safe_name}' is not valid UTF-8 text.") from exc
+    if suffix in {".md", ".markdown"}:
+        return ingest_markdown(text, source_id=safe_name)
+    if suffix == ".json":
+        return ingest_json(
+            text,
+            default_source_id=safe_name,
+            max_file_bytes=max_upload_bytes,
+        )
+    return ingest_text(text, source_id=safe_name)
+
+
 def create_app(
     *,
     db_path: Path | None = None,
@@ -717,6 +746,36 @@ def create_app(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
+        response: Response
+        origin = request.headers.get("origin")
+        if request.method == "POST" and origin:
+            origin_host = urlparse(origin).netloc.lower()
+            req_host = request.headers.get("host", "").lower()
+            if not origin_host or origin_host != req_host:
+                response = JSONResponse(
+                    status_code=403,
+                    content={"detail": "Cross-origin POST requests are forbidden."},
+                )
+                for header, value in _SECURITY_HEADERS.items():
+                    response.headers[header] = value
+                return response
+
+        if request.method == "POST" and request.url.path in {"/api/verify", "/api/export/markdown"}:
+            raw_len = request.headers.get("content-length")
+            if raw_len is not None:
+                try:
+                    content_length = int(raw_len)
+                except ValueError:
+                    content_length = -1
+                if content_length > MAX_VERIFY_REQUEST_BYTES + 256 * 1024:
+                    response = JSONResponse(
+                        status_code=413,
+                        content={"detail": "Request payload exceeds API size limit."},
+                    )
+                    for header, value in _SECURITY_HEADERS.items():
+                        response.headers[header] = value
+                    return response
+
         response = await call_next(request)
         for header, value in _SECURITY_HEADERS.items():
             response.headers[header] = value
@@ -842,25 +901,16 @@ def create_app(
                         tmp_path.unlink(missing_ok=True)
             else:
                 try:
-                    text = data.decode("utf-8")
-                except UnicodeDecodeError as exc:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"File '{safe_name}' is not valid UTF-8 text.",
-                    ) from exc
-                try:
-                    if suffix in {".md", ".markdown"}:
-                        chunks = ingest_markdown(text, source_id=safe_name)
-                    elif suffix == ".json":
-                        chunks = ingest_json(
-                            text,
-                            default_source_id=safe_name,
-                            max_file_bytes=max_upload_bytes,
-                        )
-                    else:
-                        chunks = ingest_text(text, source_id=safe_name)
+                    chunks = await run_in_threadpool(
+                        _ingest_text_upload_bytes,
+                        data,
+                        suffix=suffix,
+                        safe_name=safe_name,
+                        max_upload_bytes=max_upload_bytes,
+                    )
                 except ValueError as exc:
                     raise HTTPException(status_code=400, detail=str(exc)) from exc
+            del data
             collected.extend(chunks)
 
         config = VerificationConfig(
@@ -894,7 +944,7 @@ def create_app(
             return {"runs": []}
 
         def _load() -> list[dict[str, object]]:
-            with TraceStore(effective_db_path) as store:
+            with TraceStore(effective_db_path, read_only=True) as store:
                 return [_summary_to_dict(s) for s in store.list_eval_run_summaries()]
 
         try:
@@ -909,7 +959,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Eval run '{run_tag}' not found.")
 
         def _load() -> dict[str, object]:
-            with TraceStore(effective_db_path) as store:
+            with TraceStore(effective_db_path, read_only=True) as store:
                 run = store.get_eval_run(run_tag)
             return {
                 "summary": _run_summary_dict(run),
@@ -969,7 +1019,7 @@ def create_app(
         )
 
         def _compute() -> dict[str, object]:
-            with TraceStore(effective_db_path) as store:
+            with TraceStore(effective_db_path, read_only=True) as store:
                 base_run = store.get_eval_run(baseline)
                 cand_run = store.get_eval_run(candidate)
             return _build_diff_payload(base_run, cand_run, gate=gate)

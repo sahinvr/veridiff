@@ -8,7 +8,7 @@
 
 **Local-first, zero-Docker, 3-layer hybrid hallucination verification and regression `eval diff` engine.**
 
-> Status: **`v0.1.7`** — Complete `v0.1.x` cycle (`v0.1.0`–`v0.1.7`): strict Pydantic contracts, ingestion/decomposition/BM25 retrieval, Layer 1 EN/TR numeric/date/unit normalizer, Layer 2 quantized INT8 ONNX NLI, 3-layer `verify()` SDK (optional Layer 3 LLM Judge OFF by default), local SQLite `@trace` + `--redact-pii` + CLI `eval diff` CI gate, FastAPI + embedded zero-Node Split-Pane Web UI (`veridiff ui`), and reproducible scientific benchmark with failure taxonomy.
+> Status: **`v0.1.8`** — Complete `v0.1.x` cycle (`v0.1.0`–`v0.1.8`): strict Pydantic contracts, ingestion/decomposition/BM25 retrieval, Layer 1 EN/TR numeric/date/unit normalizer, Layer 2 quantized INT8 ONNX NLI, 3-layer `verify()` SDK (optional Layer 3 LLM Judge OFF by default), local SQLite `@trace` + `--redact-pii` + CLI `eval diff` CI gate, FastAPI + embedded zero-Node Split-Pane Web UI (`veridiff ui`), reproducible scientific benchmark (`v0.1.7`), and pre-release hardening patch (`v0.1.8`).
 
 ---
 
@@ -105,6 +105,7 @@ Executed on Apple Silicon (`arm64`, Python `3.11.15`) under strict `dev`/`held-o
 | **`v0.1.5`** | Local SQLite `@trace`, `--redact-pii`, CLI `eval diff` & CI exit gate | Completed |
 | **`v0.1.6`** | FastAPI + embedded Split-Pane Web UI/UX (`veridiff ui`) | Completed |
 | **`v0.1.7`** | `RAGTruth` / `HaluEval` / TR benchmark, 5-way ablation, failure taxonomy | Completed |
+| **`v0.1.8`** | Pre-release hardening: Origin/pre-parse guards, `?mode=ro` SQLite, short-QA claims, CI alignment | Completed |
 
 ---
 

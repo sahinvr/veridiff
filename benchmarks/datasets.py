@@ -118,8 +118,8 @@ def _load_ragtruth_split(
     cases: list[BenchmarkCase] = []
     for row in rows:
         context = str(row.get("context") or "").strip()
-        output = str(row.get("output") or "").strip()
-        if not context or not output:
+        output = str(row.get("output") or "")
+        if not context or not output.strip():
             continue
         spans = parse_ragtruth_spans(row.get("hallucination_labels"))
         task_type = str(row.get("task_type") or "unknown")
@@ -134,6 +134,7 @@ def _load_ragtruth_split(
                 hallucination_spans=spans,
             )
         )
+    cases.sort(key=lambda item: item.case_id)
     return _stratified_sample(cases, limit, seed)
 
 
@@ -199,6 +200,7 @@ def load_halueval_test(
                 hallucinated=(label == "FAIL"),
             )
         )
+    cases.sort(key=lambda item: item.case_id)
     return _stratified_sample(cases, limit, seed)
 
 

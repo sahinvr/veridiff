@@ -237,3 +237,24 @@ def test_diff_eval_runs_detects_regressions_improvements_and_gates() -> None:
         verify("Returns take 14 days.", list(src), nli_scorer=nli)
     )
     assert "SUPPORTED" in verify_md
+
+
+def test_format_verification_markdown_escapes_newlines_and_pipes() -> None:
+    from veridiff import ClaimResult, LayerSignals, NumericSignal
+
+    report = VerificationReport.from_claims(
+        [
+            ClaimResult(
+                claim_id="c1",
+                claim_text="Line one\nLine two | piped",
+                verdict=Verdict.UNSUPPORTED,
+                confidence=0.5,
+                signals=LayerSignals(numeric=NumericSignal(note="First\nSecond | note")),
+            )
+        ]
+    )
+    md = format_verification_markdown(report)
+    data_rows = [line for line in md.splitlines() if line.startswith("| Line one")]
+    assert len(data_rows) == 1
+    assert "Line one Line two \\| piped" in data_rows[0]
+    assert "First Second \\| note" in data_rows[0]

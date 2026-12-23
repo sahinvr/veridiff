@@ -83,7 +83,7 @@ from veridiff.store import (
 )
 from veridiff.trace import redact_report_pii, trace
 
-__version__ = "0.1.7"
+__version__ = "0.1.8"
 
 __all__ = [
     "RESERVED_TEST_SEEDS",

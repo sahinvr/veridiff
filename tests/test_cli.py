@@ -157,6 +157,11 @@ def test_cli_eval_run_and_diff_exit_codes(
     # Missing tag returns exit code 2.
     assert main(["eval", "diff", "v1", "does-not-exist", "--db", str(db)]) == 2
 
+    # Missing --db path returns exit code 2 without creating an empty database file.
+    missing_db = tmp_path / "never-created.db"
+    assert main(["eval", "diff", "v1", "v1", "--db", str(missing_db)]) == 2
+    assert not missing_db.exists()
+
     # Directory passed as --db returns exit code 2 (not uncaught traceback exit 1).
     assert main(["eval", "diff", "v1", "v1", "--db", str(tmp_path)]) == 2
 
@@ -200,3 +205,7 @@ def test_cli_ui_validates_port_and_invokes_uvicorn(
     assert captured["port"] == 8799
     assert captured["log_level"] == "info"
     assert "http://127.0.0.1:8799" in capsys.readouterr().out
+
+    code_v6 = main(["ui", "--host", "::1", "--port", "8799", "--db", str(db), "--offline"])
+    assert code_v6 == 0
+    assert "http://[::1]:8799" in capsys.readouterr().out

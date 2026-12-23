@@ -447,3 +447,133 @@ def test_eval_runs_diff_demo_and_markdown_export(tmp_path: Path) -> None:
 
         # Mismatched export payload rejected with 422.
         assert client.post("/api/export/markdown", json={"kind": "verify"}).status_code == 422
+        # Supplying both report and diff together is rejected (strict XOR).
+        assert (
+            client.post(
+                "/api/export/markdown",
+                json={
+                    "kind": "verify",
+                    "report": v_resp.json()["report"],
+                    "diff": diff_data["diff"],
+                },
+            ).status_code
+            == 422
+        )
+
+
+def test_security_origin_guard_preparse_cap_readonly_db_and_memory_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    from veridiff.schemas import LanguageProfile
+    from veridiff.server import _ScorerPool
+
+    db = tmp_path / "ro_server.db"
+    with TraceStore(db) as store:
+        run_eval(
+            [
+                EvalCaseInput(
+                    case_id="c1",
+                    answer="Returns take 14 days.",
+                    sources=("Returns take 14 days.",),
+                )
+            ],
+            run_tag="ro-v1",
+            store=store,
+            nli_scorer=_ServerStubNli(),
+        )
+
+    if os.name == "posix":
+        db.chmod(0o444)
+    try:
+        app = create_app(db_path=db, nli_scorer=_ServerStubNli())
+        with TestClient(app) as client:
+            # Read-only DB works cleanly via ?mode=ro.
+            assert client.get("/api/eval/runs").status_code == 200
+            assert client.get("/api/eval/runs/ro-v1").status_code == 200
+
+            # Cross-origin POST blocked with 403 (security headers preserved).
+            csrf = client.post(
+                "/api/verify",
+                headers={"Origin": "https://evil.example"},
+                json={"answer": "Test.", "sources": ["Test."]},
+            )
+            assert csrf.status_code == 403
+            assert csrf.headers["x-frame-options"] == "DENY"
+
+            # Same-origin POST allowed.
+            same = client.post(
+                "/api/verify",
+                headers={"Origin": "http://testserver"},
+                json={"answer": "Returns take 14 days.", "sources": ["Returns take 14 days."]},
+            )
+            assert same.status_code == 200
+
+            # Oversized Content-Length rejected pre-parse with 413.
+            big = client.post(
+                "/api/verify",
+                headers={
+                    "Content-Length": str(5 * 1024 * 1024),
+                    "Content-Type": "application/json",
+                },
+                content=b"{}",
+            )
+            assert big.status_code == 413
+    finally:
+        if os.name == "posix":
+            db.chmod(0o600)
+
+    # MemoryError maps to HTTP 507.
+    class _OomNli(_ServerStubNli):
+        def score_claim_spans(
+            self,
+            claim_text: str,
+            evidence_spans: Sequence[EvidenceSpan] | Sequence[str],
+            *,
+            context_prefix: str | None = None,
+            use_context: bool | None = None,
+        ) -> tuple[NliProbabilities, ...]:
+            raise MemoryError("RAM cap exceeded")
+
+    oom_app = create_app(db_path=tmp_path / "oom.db", nli_scorer=_OomNli())
+    with TestClient(oom_app) as client:
+        oom_resp = client.post(
+            "/api/verify",
+            json={"answer": "Returns take 14 days.", "sources": ["Returns take 14 days."]},
+        )
+        assert oom_resp.status_code == 507
+
+    # _ScorerPool closes previous owned scorer when switching language profiles.
+    created: list[_FakeOwnedScorer] = []
+
+    class _FakeOwnedScorer:
+        def __init__(self, *, language: LanguageProfile, **_: object) -> None:
+            self.language = language
+            self.closed = False
+            created.append(self)
+
+        @property
+        def model_id(self) -> str:
+            return f"fake-{self.language.value}"
+
+        def score_claim_spans(
+            self, *args: object, **kwargs: object
+        ) -> tuple[NliProbabilities, ...]:
+            return ()
+
+        def close(self) -> None:
+            self.closed = True
+
+    import veridiff.server as server_mod
+
+    monkeypatch.setattr(server_mod, "OnnxNliScorer", _FakeOwnedScorer)
+    pool = _ScorerPool(injected_scorer=None, local_files_only=True, strict_ram_guard=False)
+    with pool.lock:
+        s1 = pool.get_locked(LanguageProfile.EN, 500)
+        s2 = pool.get_locked(LanguageProfile.MULTILINGUAL, 500)
+    assert s1 is not s2
+    assert created[0].closed is True
+    assert created[1].closed is False
+    pool.close()
+    assert created[1].closed is True

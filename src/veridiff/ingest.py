@@ -262,9 +262,10 @@ def ingest_markdown(
         return ()
 
     heading_stack: list[tuple[int, str]] = []
-    sections: list[tuple[int, int, str | None]] = []
+    sections: list[tuple[int, int, str | None, int | None]] = []
 
     section_start = 0
+    current_level: int | None = None
     pos = 0
     in_fence = False
     fence_char = ""
@@ -292,7 +293,7 @@ def ingest_markdown(
             if heading_match is not None:
                 if pos > section_start:
                     current_section = " > ".join(title for _, title in heading_stack) or None
-                    sections.append((section_start, pos, current_section))
+                    sections.append((section_start, pos, current_section, current_level))
 
                 level = len(heading_match.group(1))
                 title = heading_match.group(2).strip()
@@ -300,23 +301,31 @@ def ingest_markdown(
                     heading_stack.pop()
                 heading_stack.append((level, title))
                 section_start = pos
+                current_level = level
 
         pos += len(line)
 
     if len(text) > section_start:
         current_section = " > ".join(title for _, title in heading_stack) or None
-        sections.append((section_start, len(text), current_section))
+        sections.append((section_start, len(text), current_section, current_level))
 
     chunks: list[SourceChunk] = []
     next_idx = 0
-    for idx, (sec_start, sec_end, sec_label) in enumerate(sections):
-        if idx < len(sections) - 1:
-            non_empty_lines = [
-                line.strip() for line in text[sec_start:sec_end].splitlines() if line.strip()
-            ]
-            if len(non_empty_lines) == 1 and _ATX_HEADING_RE.match(non_empty_lines[0]) is not None:
-                # Skip heading-only wrapper stubs when child sections follow; breadcrumbs remain.
-                continue
+    for idx, (sec_start, sec_end, sec_label, sec_level) in enumerate(sections):
+        if sec_level is not None and idx < len(sections) - 1:
+            next_level = sections[idx + 1][3]
+            if next_level is not None and next_level > sec_level:
+                non_empty_lines = [
+                    raw.rstrip("\r\n")
+                    for raw in text[sec_start:sec_end].splitlines()
+                    if raw.strip()
+                ]
+                if (
+                    len(non_empty_lines) == 1
+                    and _ATX_HEADING_RE.match(non_empty_lines[0]) is not None
+                ):
+                    # Skip parent heading-only wrappers when deeper child sections follow.
+                    continue
 
         sec_chunks, next_idx = _chunk_region(
             text,

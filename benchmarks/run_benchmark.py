@@ -37,7 +37,6 @@ from veridiff.constants import DEFAULT_TAU_HIGH, DEFAULT_TAU_LOW
 from veridiff.decompose import decompose_claims
 from veridiff.engine import (
     DEFAULT_BM25_REL_FLOOR,
-    _has_conflicting_spans,
     _select_most_decisive,
     decide_claim_verdict,
 )
@@ -506,8 +505,6 @@ def _run_dev_calibrate(limit: int, seed: int) -> dict[str, Any]:
                             if best_nli is not None
                             else (0.85 if num_sig.conflicting_pairs else 0.15)
                         )
-                        if _has_conflicting_spans(span_probs, tau_low):
-                            pr = max(pr, 0.35)
                         c_gold.append(gold_c)
                         c_pred.append(ph)
                         c_prob.append(pr)
@@ -656,7 +653,11 @@ def main() -> int:
     parser.add_argument("--bm25-threshold", type=float, default=3.0)
     parser.add_argument("--bm25-rel-floor", type=float, default=DEFAULT_BM25_REL_FLOOR)
     parser.add_argument("--sentence-window", action="store_true")
-    parser.add_argument("--selective-bm25-context", action="store_true")
+    parser.add_argument(
+        "--selective-bm25-context",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--report-md", type=Path, default=None)
     args = parser.parse_args()

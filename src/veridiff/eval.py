@@ -414,8 +414,8 @@ def format_verification_markdown(report: VerificationReport) -> str:
     for c in report.claims:
         num_note = c.signals.numeric.note or "—"
         llm_str = "yes" if c.signals.llm_escalated else "no"
-        safe_claim = c.claim_text.replace("|", "\\|")
-        safe_note = num_note.replace("|", "\\|")
+        safe_claim = " ".join(c.claim_text.splitlines()).replace("|", "\\|")
+        safe_note = " ".join(num_note.splitlines()).replace("|", "\\|")
         lines.append(
             f"| {safe_claim} | `{c.verdict.value}` | {c.confidence:.3f} | {safe_note} | {llm_str} |"
         )

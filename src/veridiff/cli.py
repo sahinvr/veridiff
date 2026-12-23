@@ -344,7 +344,7 @@ def _handle_eval_diff(args: argparse.Namespace) -> int:
         fail_on_regression=not args.allow_regressions,
         fail_on_new_contradiction=not args.allow_new_contradictions,
     )
-    with TraceStore(args.db) as store:
+    with TraceStore(args.db, read_only=True) as store:
         baseline = store.get_eval_run(args.baseline_tag)
         candidate = store.get_eval_run(args.candidate_tag)
 
@@ -375,6 +375,8 @@ def _handle_ui(args: argparse.Namespace) -> int:
         strict_ram_guard=bool(args.strict_ram),
     )
     url_host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host
+    if ":" in url_host and not url_host.startswith("["):
+        url_host = f"[{url_host}]"
     url = f"http://{url_host}:{args.port}"
     sys.stdout.write(f"VeriDiff UI listening on {url}\n")
     sys.stdout.flush()

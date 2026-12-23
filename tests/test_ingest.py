@@ -303,3 +303,14 @@ def test_ingest_markdown_skips_heading_only_wrapper_stubs() -> None:
     assert len(chunks) == 1
     assert chunks[0].section == "Doc > Child"
     assert "Body text" in chunks[0].text
+
+    # Indented preamble line starting with '#' must NOT be dropped as a heading wrapper.
+    preamble_md = "    # indented comment\n\n## Next\nReal section body.\n"
+    preamble_chunks = ingest_markdown(preamble_md, source_id="pre.md")
+    assert len(preamble_chunks) == 2
+    assert "# indented comment" in preamble_chunks[0].text
+
+    # Sibling empty heading (## A followed by ## B, not deeper) is kept rather than skipped.
+    sibling_md = "## A\n\n## B\nBody B.\n"
+    sibling_chunks = ingest_markdown(sibling_md, source_id="sib.md")
+    assert len(sibling_chunks) == 2

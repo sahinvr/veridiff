@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
+from urllib.parse import quote
 
 from veridiff.schemas import Verdict, VerificationReport
 
@@ -149,8 +150,29 @@ class StoredEvalRun:
 class TraceStore:
     """Thin WAL-mode SQLite store for VeriDiff traces and tagged evaluation runs."""
 
-    def __init__(self, db_path: str | Path | None = None, *, timeout_s: float = 5.0) -> None:
+    def __init__(
+        self,
+        db_path: str | Path | None = None,
+        *,
+        timeout_s: float = 5.0,
+        read_only: bool = False,
+    ) -> None:
         self._path = Path(db_path) if db_path is not None else default_db_path()
+        self._read_only = read_only
+
+        if read_only:
+            if not self._path.is_file():
+                raise FileNotFoundError(f"SQLite database not found: '{self._path}'.")
+            uri = f"file:{quote(str(self._path.resolve()))}?mode=ro"
+            self._conn = sqlite3.connect(uri, uri=True, timeout=timeout_s)
+            try:
+                self._conn.row_factory = sqlite3.Row
+                self._conn.execute(f"PRAGMA busy_timeout = {int(timeout_s * 1000)}")
+            except sqlite3.Error:
+                self._conn.close()
+                raise
+            return
+
         self._path.parent.mkdir(parents=True, exist_ok=True)
         existed = self._path.exists()
         if not existed and os.name == "posix":
@@ -173,12 +195,10 @@ class TraceStore:
             raise
 
         if os.name == "posix":
-            for sidecar in (
-                self._path,
-                Path(f"{self._path}-wal"),
-                Path(f"{self._path}-shm"),
-            ):
-                if sidecar.exists() and not existed:
+            if not existed and self._path.exists():
+                self._path.chmod(0o600)
+            for sidecar in (Path(f"{self._path}-wal"), Path(f"{self._path}-shm")):
+                if sidecar.exists():
                     sidecar.chmod(0o600)
 
     @property

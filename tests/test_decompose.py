@@ -147,3 +147,16 @@ def test_decompose_block_scoped_context_and_nfd_uppercase_turkish() -> None:
     assert tr_claims[0].text.startswith("Doc\u0327. Dr. Kaya")
     for claim in tr_claims:
         assert tr_nfd[claim.start_char : claim.end_char] == claim.text
+
+
+@pytest.mark.parametrize("short_answer", ["1987", "HDFC", "yes", "19"])
+def test_decompose_preserves_ultra_short_qa_answers(short_answer: str) -> None:
+    claims = decompose_claims(f"  {short_answer}  ")
+    assert len(claims) == 1
+    assert claims[0].text == short_answer
+    assert claims[0].start_char == 2
+    assert claims[0].end_char == 2 + len(short_answer)
+
+
+def test_decompose_punctuation_only_still_empty() -> None:
+    assert decompose_claims("...") == ()

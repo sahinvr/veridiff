@@ -36,7 +36,7 @@ jobs:
         run: ruff format --check .
 
       - name: Mypy strict type check
-        run: mypy src tests
+        run: mypy src tests benchmarks
 
       - name: Pytest suite (strict offline)
         env:

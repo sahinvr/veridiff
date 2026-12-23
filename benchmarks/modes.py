@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import time
 from collections.abc import Sequence
@@ -182,7 +183,7 @@ def evaluate_mode(
             if mode == "bm25_only":
                 top_s = spans[0].retrieval_score if spans else 0.0
                 pred_h = 1 if top_s < bm25_threshold else 0
-                prob_h = 1.0 / (1.0 + pow(2.718281828, top_s - bm25_threshold))
+                prob_h = 1.0 / (1.0 + math.exp(max(-50.0, min(50.0, top_s - bm25_threshold))))
                 strict_pred = pred_h
                 strict_prob = prob_h
                 verdict = Verdict.UNSUPPORTED if pred_h == 1 else Verdict.SUPPORTED

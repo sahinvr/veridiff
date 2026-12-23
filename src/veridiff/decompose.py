@@ -373,4 +373,21 @@ def decompose_claims(
             prev_sentence_text = full_sentence
             sentence_index += 1
 
+    if not claims:
+        # Preserve ultra-short QA answers (e.g. "1987", "HDFC", "yes") without dropping them.
+        trimmed_all = _trim_span(text, 0, len(text))
+        if trimmed_all is not None:
+            slice_text = text[trimmed_all[0] : trimmed_all[1]]
+            if any(ch.isalnum() for ch in slice_text):
+                claims.append(
+                    ExtractedClaim(
+                        claim_id="c1",
+                        text=slice_text,
+                        context_prefix=None,
+                        start_char=trimmed_all[0],
+                        end_char=trimmed_all[1],
+                        sentence_index=0,
+                    )
+                )
+
     return tuple(claims)
