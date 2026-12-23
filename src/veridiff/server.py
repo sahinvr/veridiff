@@ -19,7 +19,6 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from veridiff.constants import DEFAULT_TAU_HIGH, DEFAULT_TAU_LOW
 from veridiff.engine import NliScorerProtocol, VerificationEngine
 from veridiff.eval import (
     EvalGateConfig,
@@ -89,17 +88,23 @@ class VerifyRequest(_StrictApiModel):
     sources: list[str | SourcePayload] = Field(min_length=1, max_length=50)
     language: LanguageProfile = LanguageProfile.EN
     top_k: int = Field(default=3, ge=1, le=20)
-    tau_low: float = Field(default=DEFAULT_TAU_LOW, ge=0.0, le=1.0)
-    tau_high: float = Field(default=DEFAULT_TAU_HIGH, ge=0.0, le=1.0)
+    tau_low: float | None = Field(default=None, ge=0.0, le=1.0)
+    tau_high: float | None = Field(default=None, ge=0.0, le=1.0)
     redact_pii: bool = False
     split_clauses: bool = True
     include_context: bool = True
 
     @model_validator(mode="after")
     def _validate_thresholds(self) -> VerifyRequest:
-        if self.tau_low >= self.tau_high:
+        resolved = VerificationConfig.for_profile(
+            self.language,
+            tau_low=self.tau_low,
+            tau_high=self.tau_high,
+        )
+        if resolved.tau_low >= resolved.tau_high:
             raise ValueError(
-                f"tau_low ({self.tau_low}) must be strictly less than tau_high ({self.tau_high})."
+                f"tau_low ({resolved.tau_low}) must be strictly less than "
+                f"tau_high ({resolved.tau_high})."
             )
         return self
 
@@ -799,6 +804,9 @@ def create_app(
             "peak_ram_mb": round(get_peak_rss_mb(), 2),
             "local_files_only": local_files_only,
             "en_model_cached": is_model_cached(get_model_spec(LanguageProfile.EN)),
+            "en_accurate_model_cached": is_model_cached(
+                get_model_spec(LanguageProfile.EN_ACCURATE)
+            ),
             "multi_model_cached": is_model_cached(get_model_spec(LanguageProfile.MULTILINGUAL)),
             "db_exists": effective_db_path.is_file(),
         }
@@ -812,8 +820,8 @@ def create_app(
         if len(payload.answer.encode("utf-8")) > MAX_VERIFY_REQUEST_BYTES:
             raise HTTPException(status_code=413, detail="Answer exceeds API size limit.")
         chunks = _ingest_inline_sources(payload.sources)
-        config = VerificationConfig(
-            language=payload.language,
+        config = VerificationConfig.for_profile(
+            payload.language,
             top_k=payload.top_k,
             tau_low=payload.tau_low,
             tau_high=payload.tau_high,
@@ -843,19 +851,25 @@ def create_app(
         files: list[UploadFile] = File(...),  # noqa: B008
         language: LanguageProfile = Form(LanguageProfile.EN),  # noqa: B008
         top_k: int = Form(3, ge=1, le=20),
-        tau_low: float = Form(DEFAULT_TAU_LOW, ge=0.0, le=1.0, allow_inf_nan=False),
-        tau_high: float = Form(DEFAULT_TAU_HIGH, ge=0.0, le=1.0, allow_inf_nan=False),
+        tau_low: float | None = Form(None, ge=0.0, le=1.0, allow_inf_nan=False),
+        tau_high: float | None = Form(None, ge=0.0, le=1.0, allow_inf_nan=False),
         redact_pii: bool = Form(False),
         split_clauses: bool = Form(True),
         include_context: bool = Form(True),
     ) -> VerifyResponse:
         if not files:
             raise HTTPException(status_code=400, detail="Upload at least one source file.")
-        if tau_low >= tau_high:
-            raise HTTPException(
-                status_code=422,
-                detail="tau_low must be strictly less than tau_high.",
+        try:
+            config = VerificationConfig.for_profile(
+                language,
+                top_k=top_k,
+                tau_low=tau_low,
+                tau_high=tau_high,
+                enable_llm_judge=False,
+                redact_pii=redact_pii,
             )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
         collected: list[SourceChunk] = []
         total_uploaded = 0
@@ -913,14 +927,6 @@ def create_app(
             del data
             collected.extend(chunks)
 
-        config = VerificationConfig(
-            language=language,
-            top_k=top_k,
-            tau_low=tau_low,
-            tau_high=tau_high,
-            enable_llm_judge=False,
-            redact_pii=redact_pii,
-        )
         try:
             return await run_in_threadpool(
                 _run_verification_sync,

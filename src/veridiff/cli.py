@@ -11,7 +11,6 @@ import webbrowser
 from collections.abc import Sequence
 from pathlib import Path
 
-from veridiff.constants import DEFAULT_TAU_HIGH, DEFAULT_TAU_LOW
 from veridiff.engine import NliScorerProtocol, verify
 from veridiff.eval import (
     EvalGateConfig,
@@ -36,13 +35,23 @@ from veridiff.store import StoredEvalRun, TraceStore
 def _add_verification_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--language",
-        choices=("en", "multilingual"),
+        choices=("en", "en_accurate", "multilingual"),
         default="en",
         help="NLI language profile (default: en).",
     )
     parser.add_argument("--top-k", type=int, default=3, help="Evidence chunks per claim.")
-    parser.add_argument("--tau-low", type=float, default=DEFAULT_TAU_LOW, help="Lower threshold.")
-    parser.add_argument("--tau-high", type=float, default=DEFAULT_TAU_HIGH, help="Upper threshold.")
+    parser.add_argument(
+        "--tau-low",
+        type=float,
+        default=None,
+        help="Lower threshold (defaults to profile-calibrated value).",
+    )
+    parser.add_argument(
+        "--tau-high",
+        type=float,
+        default=None,
+        help="Upper threshold (defaults to profile-calibrated value).",
+    )
     parser.add_argument(
         "--redact-pii",
         action="store_true",
@@ -170,8 +179,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _build_configs(args: argparse.Namespace) -> tuple[VerificationConfig, LlmJudgeConfig | None]:
-    config = VerificationConfig(
-        language=LanguageProfile(args.language),
+    config = VerificationConfig.for_profile(
+        LanguageProfile(args.language),
         top_k=args.top_k,
         tau_low=args.tau_low,
         tau_high=args.tau_high,

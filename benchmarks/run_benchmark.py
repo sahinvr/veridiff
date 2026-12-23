@@ -33,7 +33,16 @@ from benchmarks.modes import (
     _maybe_window_spans,
     evaluate_mode,
 )
-from veridiff.constants import DEFAULT_TAU_HIGH, DEFAULT_TAU_LOW
+from veridiff.constants import (
+    DEFAULT_EN_ACCURATE_MAX_RAM_MB,
+    DEFAULT_EN_ACCURATE_TAU_HIGH,
+    DEFAULT_EN_ACCURATE_TAU_LOW,
+    DEFAULT_EN_TEMPERATURE,
+    DEFAULT_MULTI_TAU_HIGH,
+    DEFAULT_MULTI_TAU_LOW,
+    DEFAULT_TAU_HIGH,
+    DEFAULT_TAU_LOW,
+)
 from veridiff.decompose import decompose_claims
 from veridiff.engine import (
     DEFAULT_BM25_REL_FLOOR,
@@ -85,7 +94,12 @@ def _mode_summary(res: ModeResult) -> dict[str, Any]:
     }
 
 
-def measure_standalone_peak_rss(language: LanguageProfile, *, strict_ram_guard: bool) -> float:
+def measure_standalone_peak_rss(
+    language: LanguageProfile,
+    *,
+    strict_ram_guard: bool,
+    max_ram_mb: int | None = None,
+) -> float:
     """Measure clean standalone ``verify()`` Peak RSS in a fresh subprocess without pyarrow."""
     answer = (
         "Müşteriler teslimat tarihinden itibaren 14 gün içinde iade talebi oluşturabilir."
@@ -97,10 +111,11 @@ def measure_standalone_peak_rss(language: LanguageProfile, *, strict_ram_guard: 
         if language is LanguageProfile.MULTILINGUAL
         else "Standard customers may request a full refund within 14 days of purchase."
     )
+    override = f", max_ram_mb={max_ram_mb!r}" if max_ram_mb is not None else ""
     script = (
         "from veridiff import verify, VerificationConfig, LanguageProfile; "
         f"r = verify({answer!r}, {source!r}, "
-        f"config=VerificationConfig(language=LanguageProfile({language.value!r})), "
+        f"config=VerificationConfig.for_profile(LanguageProfile({language.value!r}){override}), "
         f"local_files_only=True, strict_ram_guard={strict_ram_guard!r}); "
         "print(r.peak_ram_mb)"
     )
@@ -179,14 +194,23 @@ def _fmt_num(val: float | None, digits: int = 3) -> str:
     return f"{val:.{digits}f}" if val is not None else "n/a"
 
 
+def _load_v017_baseline() -> dict[str, Any] | None:
+    path = RESULTS_DIR / "v0.1.7_benchmark_summary.json"
+    if not path.is_file():
+        return None
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return raw if isinstance(raw, dict) else None
+
+
 def render_markdown_report(summary: dict[str, Any]) -> str:
-    """Render the publication-ready scientific benchmark report in Markdown."""
+    """Render the publication-ready v0.1.9 scientific benchmark report in Markdown."""
     cfg = summary["config"]
     hw = summary["hardware"]
     en_rss = hw["standalone_en_peak_rss_mb"]
+    en_acc_rss = hw.get("standalone_en_accurate_peak_rss_mb")
     multi_rss = hw["standalone_multi_peak_rss_mb"]
     lines = [
-        "# VeriDiff `v0.1.7` Scientific Benchmark Report",
+        "# VeriDiff `v0.1.9` Scientific Benchmark Report",
         "",
         (
             "Local-first, zero-Docker 3-layer hybrid hallucination verification benchmark "
@@ -202,43 +226,165 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
             "- **Standalone EN Peak RSS (`Xenova/nli-deberta-v3-small` INT8, "
             f"`strict_ram_guard=True`):** `{en_rss:.1f} MB` (`< 500 MB` budget)"
         ),
-        (
-            "- **Standalone Multilingual/TR Peak RSS (`mDeBERTa-v3-base` INT8):** "
-            f"`{multi_rss:.1f} MB`"
-        ),
-        (
-            f"- **Locked Config:** `tau_low={cfg['tau_low']}`, `tau_high={cfg['tau_high']}`, "
-            f"`bm25_threshold={cfg['bm25_threshold']}`, `bm25_rel_floor={cfg['bm25_rel_floor']}`, "
-            f"`selective_bm25_context={cfg['selective_bm25_context']}`"
-        ),
-        "",
-        "## `RAGTruth dev` Calibration Summary (`seed=101`, 120 responses / 847 claims)",
-        "",
-        (
-            "- **Accepted:** `selective_bm25_context=True` and `bm25_rel_floor=0.35` improved "
-            "Claim Macro-F1 (`0.347 → 0.372`), Claim AUROC (`0.635 → 0.652`), Response AUROC "
-            "(`0.615 → 0.636`), and cut p50 latency by **22%** (`787.5 ms → 611.0 ms`), "
-            "plus `ingest_markdown` skips heading-only wrapper stubs."
-        ),
-        (
-            "- **Rejected (negative `dev` result):** `sentence_window=True` degraded Claim "
-            "AUROC (`0.652 → 0.632`) and Response Macro-F1 (`0.400 → 0.323`) and was **not** "
-            "shipped."
-        ),
-        (
-            "- **Operating Points:** Because paraphrased faithful summaries frequently receive "
-            "NLI `neutral` rather than `entailment >= 0.75`, every NLI-based mode reports both:"
-        ),
-        (
-            "  1. **Primary (`contradiction_hybrid`):** balanced detection (`CONTRADICTED` or "
-            "Layer 1 numeric conflict)."
-        ),
-        (
-            "  2. **Strict Grounding Triage (`strict_grounding`):** high-recall alerting "
-            "(flags any non-`SUPPORTED` claim for human/L3 review)."
-        ),
-        "",
     ]
+    if en_acc_rss is not None:
+        lines.append(
+            "- **Standalone EN Accurate Peak RSS "
+            "(`Xenova/deberta-v3-base-tasksource-nli` quantized, "
+            f"`strict_ram_guard=True`):** `{en_acc_rss:.1f} MB` (`< 700 MB` budget)"
+        )
+    lines.extend(
+        [
+            (
+                "- **Standalone Multilingual/TR Peak RSS (`mDeBERTa-v3-base` INT8):** "
+                f"`{multi_rss:.1f} MB`"
+            ),
+            (
+                f"- **EN Default (`en`):** `tau_low={cfg['tau_low']}`, "
+                f"`tau_high={cfg['tau_high']}`, `temperature={cfg['en_temperature']}`"
+            ),
+            (
+                f"- **EN Accurate (`en_accurate`):** "
+                f"`tau_low={cfg['en_accurate_tau_low']}`, "
+                f"`tau_high={cfg['en_accurate_tau_high']}`, `temperature=1.0` "
+                "(`onnx/model_quantized.onnx`)"
+            ),
+            (
+                f"- **Multilingual/TR (`multilingual`):** "
+                f"`tau_low={cfg['multi_tau_low']}`, "
+                f"`tau_high={cfg['multi_tau_high']}`, `temperature=1.0`"
+            ),
+            (
+                f"- **Retrieval:** `bm25_threshold={cfg['bm25_threshold']}`, "
+                f"`bm25_rel_floor={cfg['bm25_rel_floor']}`, "
+                f"`selective_bm25_context={cfg['selective_bm25_context']}`"
+            ),
+            "",
+            "## `dev`-Only Calibration Summary (Zero Held-Out Access)",
+            "",
+            (
+                "- **Item A (`en_accurate` model selection on `RAGTruth dev`, `seed=101`, "
+                "120 responses / 847 claims):** `Xenova/deberta-v3-base-tasksource-nli` "
+                "(`onnx/model_quantized.onnx`, `tau_high=0.45`, `T=1.0`) beat both "
+                "`nli-deberta-v3-small` and `DeBERTa-v3-base-mnli-fever-anli` on claim F1 "
+                "(`0.305` vs `0.253` / `0.258`), claim AUROC (`0.662` vs `0.597` / `0.626`), "
+                "and response AUROC (`0.692` vs `0.571` / `0.577`). "
+                "Note: upstream `Xenova` `onnx/model_int8.onnx` and `model_uint8.onnx` "
+                "exports were collapsed on both base models; `onnx/model_quantized.onnx` "
+                "is pinned explicitly."
+            ),
+            (
+                "- **Item B (context-scoped Layer 1 numeric check on `RAGTruth dev`):** "
+                "sentence-clamped lexical overlap scoping cut Layer 1 claim FPs "
+                "`39 → 20` (`-49%`) and response FPs `19 → 6` (`-68%`), lifting claim "
+                "precision `0.328 → 0.444` and response precision `0.472 → 0.667`."
+            ),
+            (
+                "- **Item D (`benchmarks/data/tr_dev_12.jsonl`, disjoint from `tr_field_28`):** "
+                "calibrated `multilingual` defaults to `tau_low=0.10, tau_high=0.35` "
+                "(`3cls_acc=0.750`, `AUROC=0.844`, `Resp P=1.000`)."
+            ),
+            (
+                "- **Item E (temperature scaling on `RAGTruth dev`):** `T=2.5` for `en` "
+                "default cut Claim ECE `0.190 → 0.142` (`-25%`) and Response ECE "
+                "`0.401 → 0.287` (`-28%`) while preserving ranking."
+            ),
+            "",
+        ]
+    )
+
+    prev = _load_v017_baseline()
+    if prev is not None:
+        lines.extend(
+            [
+                "## `v0.1.7` → `v0.1.9` Progression Summary",
+                "",
+                "| Metric | `v0.1.7` | `v0.1.9` (`en`) | `v0.1.9` (`en_accurate`) |",
+                "| :--- | ---: | ---: | ---: |",
+            ]
+        )
+        p_rt = prev["datasets"]["ragtruth_test"]["local_hybrid"]
+        c_rt = summary["datasets"]["ragtruth_test"]["local_hybrid"]
+        a_rt = summary["datasets"]["ragtruth_test"]["local_hybrid_accurate"]
+        p_he = prev["datasets"]["halueval_test"]["local_hybrid"]
+        c_he = summary["datasets"]["halueval_test"]["local_hybrid"]
+        a_he = summary["datasets"]["halueval_test"]["local_hybrid_accurate"]
+        p_tr = prev["datasets"]["tr_field_28"]["local_hybrid"]
+        c_tr = summary["datasets"]["tr_field_28"]["local_hybrid"]
+        p_num = prev["failure_taxonomy"]["categories"].get("numeric_unit_or_rounding", {})
+        c_num = summary["failure_taxonomy"]["categories"].get("numeric_unit_or_rounding", {})
+        a_tax = summary.get("failure_taxonomy_en_accurate", {})
+        a_num = a_tax.get("categories", {}).get("numeric_unit_or_rounding", {})
+        lines.extend(
+            [
+                (
+                    f"| RAGTruth Claim Pos-F1 | {p_rt['claim_metrics']['f1']:.3f} | "
+                    f"{c_rt['claim_metrics']['f1']:.3f} | "
+                    f"{a_rt['claim_metrics']['f1']:.3f} |"
+                ),
+                (
+                    f"| RAGTruth Claim Macro-F1 | {p_rt['claim_metrics']['macro_f1']:.3f} | "
+                    f"{c_rt['claim_metrics']['macro_f1']:.3f} | "
+                    f"{a_rt['claim_metrics']['macro_f1']:.3f} |"
+                ),
+                (
+                    f"| RAGTruth Claim AUROC | {_fmt_num(p_rt['claim_metrics']['auroc'])} | "
+                    f"{_fmt_num(c_rt['claim_metrics']['auroc'])} | "
+                    f"{_fmt_num(a_rt['claim_metrics']['auroc'])} |"
+                ),
+                (
+                    f"| RAGTruth Claim ECE | {p_rt['claim_metrics']['ece']:.3f} | "
+                    f"{c_rt['claim_metrics']['ece']:.3f} | "
+                    f"{a_rt['claim_metrics']['ece']:.3f} |"
+                ),
+                (
+                    f"| RAGTruth Resp Macro-F1 | {p_rt['response_metrics']['macro_f1']:.3f} | "
+                    f"{c_rt['response_metrics']['macro_f1']:.3f} | "
+                    f"{a_rt['response_metrics']['macro_f1']:.3f} |"
+                ),
+                (
+                    f"| RAGTruth Resp AUROC | {_fmt_num(p_rt['response_metrics']['auroc'])} | "
+                    f"{_fmt_num(c_rt['response_metrics']['auroc'])} | "
+                    f"{_fmt_num(a_rt['response_metrics']['auroc'])} |"
+                ),
+                (
+                    f"| RAGTruth Resp ECE | {p_rt['response_metrics']['ece']:.3f} | "
+                    f"{c_rt['response_metrics']['ece']:.3f} | "
+                    f"{a_rt['response_metrics']['ece']:.3f} |"
+                ),
+                (
+                    f"| HaluEval Resp Macro-F1 | {p_he['response_metrics']['macro_f1']:.3f} | "
+                    f"{c_he['response_metrics']['macro_f1']:.3f} | "
+                    f"{a_he['response_metrics']['macro_f1']:.3f} |"
+                ),
+                (
+                    f"| HaluEval Resp ECE | {p_he['response_metrics']['ece']:.3f} | "
+                    f"{c_he['response_metrics']['ece']:.3f} | "
+                    f"{a_he['response_metrics']['ece']:.3f} |"
+                ),
+                (
+                    f"| `numeric_unit_or_rounding` FP / FN | "
+                    f"{p_num.get('false_positives', 0)} / {p_num.get('false_negatives', 0)} | "
+                    f"{c_num.get('false_positives', 0)} / {c_num.get('false_negatives', 0)} | "
+                    f"{a_num.get('false_positives', 0)} / {a_num.get('false_negatives', 0)} |"
+                ),
+                (
+                    f"| `tr_field_28` Resp Macro-F1 / P / R | "
+                    f"{p_tr['response_metrics']['macro_f1']:.3f} "
+                    f"({p_tr['response_metrics']['precision']:.2f}/"
+                    f"{p_tr['response_metrics']['recall']:.2f}) | "
+                    f"{c_tr['response_metrics']['macro_f1']:.3f} "
+                    f"({c_tr['response_metrics']['precision']:.2f}/"
+                    f"{c_tr['response_metrics']['recall']:.2f}) | — |"
+                ),
+                (
+                    f"| `tr_field_28` 3-Class Acc | "
+                    f"{_fmt_num(p_tr['verdict_accuracy_3class'])} | "
+                    f"{_fmt_num(c_tr['verdict_accuracy_3class'])} | — |"
+                ),
+                "",
+            ]
+        )
 
     for ds_key, ds_title in (
         ("ragtruth_test", "Held-Out `RAGTruth test` (`seed=42`, 150 responses)"),
@@ -253,18 +399,25 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
                 "### Primary Operating Point (Balanced Detection — Response & Claim)",
                 "",
                 (
-                    "| Mode | Resp Macro-F1 | Resp AUROC | Resp P / R | Claim Macro-F1 | "
-                    "Claim AUROC | p50 / p95 (ms) | Escalation | Cost / 1k Claims |"
+                    "| Mode | Resp Macro-F1 | Resp AUROC | Resp ECE | Resp P / R | "
+                    "Claim Macro-F1 | Claim Pos-F1 | Claim AUROC | Claim ECE | "
+                    "p50 / p95 (ms) | Escalation | Cost / 1k Claims |"
                 ),
-                "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+                "| :--- | " + " ---: |" * 11,
             ]
         )
-        for mode in _ALL_MODES:
+        mode_keys: list[str] = list(_ALL_MODES)
+        for extra in ("local_hybrid_accurate", "full_hybrid_accurate"):
+            if extra in ds_data:
+                mode_keys.append(extra)
+        for mode in mode_keys:
             m = ds_data[mode]
             rm = m["response_metrics"]
             cm = m["claim_metrics"]
             c_mf1 = _fmt_num(cm["macro_f1"]) if cm else "—"
+            c_f1 = _fmt_num(cm["f1"]) if cm else "—"
             c_auc = _fmt_num(cm["auroc"]) if cm else "—"
+            c_ece = _fmt_num(cm["ece"]) if cm else "—"
             cost_lbl = (
                 f"${m['cost_per_1k_claims_usd']:.4f}*"
                 if m["cost_is_projected"]
@@ -272,14 +425,15 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
             )
             lines.append(
                 f"| `{mode}` | {rm['macro_f1']:.3f} | {_fmt_num(rm['auroc'])} | "
-                f"{rm['precision']:.2f} / {rm['recall']:.2f} | {c_mf1} | {c_auc} | "
+                f"{rm['ece']:.3f} | {rm['precision']:.2f} / {rm['recall']:.2f} | "
+                f"{c_mf1} | {c_f1} | {c_auc} | {c_ece} | "
                 f"{m['p50_latency_ms']:.1f} / {m['p95_latency_ms']:.1f} | "
                 f"{m['escalation_rate'] * 100:.1f}% | {cost_lbl} |"
             )
 
         llm_cost = cfg["llm_only_projected_cost_per_1k_usd"]
         lines.append(
-            "| `llm_only (ref)` | — (no API key) | — | — | — | — | — | "
+            "| `llm_only (ref)` | — (no API key) | — | — | — | — | — | — | — | — | "
             f"100.0% | `${llm_cost:.4f}*` |"
         )
         lines.append("")
@@ -294,6 +448,12 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
                         "- **3-Class Exact Verdict Accuracy (`SUPPORTED` / `UNSUPPORTED` / "
                         f"`CONTRADICTED`):** `layer1_only={_fmt_num(l1_acc)}`, "
                         f"`layer2_only={_fmt_num(l2_acc)}`, `local_hybrid={_fmt_num(lh_acc)}`"
+                    ),
+                    (
+                        f"- **`layer2_only` P / R / AUROC:** "
+                        f"`{ds_data['layer2_only']['response_metrics']['precision']:.2f}` / "
+                        f"`{ds_data['layer2_only']['response_metrics']['recall']:.2f}` / "
+                        f"`{_fmt_num(ds_data['layer2_only']['response_metrics']['auroc'])}`"
                     ),
                     "",
                 ]
@@ -310,7 +470,18 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
                 "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
         )
-        for mode in ("layer2_only", "local_hybrid", "full_hybrid"):
+        strict_keys = [
+            k
+            for k in (
+                "layer2_only",
+                "local_hybrid",
+                "full_hybrid",
+                "local_hybrid_accurate",
+                "full_hybrid_accurate",
+            )
+            if k in ds_data
+        ]
+        for mode in strict_keys:
             m = ds_data[mode]
             srm = m["strict_response_metrics"]
             scm = m["strict_claim_metrics"]
@@ -325,7 +496,7 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
     tax = summary["failure_taxonomy"]
     lines.extend(
         [
-            "## Failure Taxonomy (`local_hybrid`, primary operating point)",
+            "## Failure Taxonomy (`local_hybrid`, `en` default + `tr_field_28`)",
             "",
             (
                 "Total held-out claim errors categorized across all 3 test sets: "
@@ -341,23 +512,45 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
             f"| `{cat}` | {info['total']} | {info['false_positives']} | {info['false_negatives']} |"
         )
     lines.append("")
+
+    tax_acc = summary.get("failure_taxonomy_en_accurate")
+    if tax_acc is not None:
+        lines.extend(
+            [
+                "## Failure Taxonomy (`local_hybrid_accurate`, `en_accurate` + `tr_field_28`)",
+                "",
+                (
+                    "Total held-out claim errors categorized across all 3 test sets: "
+                    f"**`{tax_acc['total_errors']}`**."
+                ),
+                "",
+                "| Category | Total | False Positives | False Negatives |",
+                "| :--- | ---: | ---: | ---: |",
+            ]
+        )
+        for cat, info in tax_acc["categories"].items():
+            lines.append(
+                f"| `{cat}` | {info['total']} | {info['false_positives']} | "
+                f"{info['false_negatives']} |"
+            )
+        lines.append("")
+
     lines.extend(
         [
             "### Notes & Honest Limitations",
             "",
             (
-                "- `*` **Projected Cost:** No external LLM API keys were configured in this "
-                "local benchmark environment, so `full_hybrid` and `llm_only` report **measured "
-                "gray-zone escalation rate** and **projected cost/1,000 claims** using transparent "
-                "`gpt-4o-mini` list pricing (`$0.15/1M` input, `$0.60/1M` output; avg 380 in / "
-                "60 out tokens). Live Layer 3 accuracy numbers are intentionally omitted rather "
-                "than simulated."
+                "- `*` **Projected Cost (Item C deferred to `v0.1.10`):** No external LLM API "
+                "keys or local Ollama instance were available in this environment, so "
+                "`full_hybrid*` and `llm_only` report **measured gray-zone escalation rate** "
+                "and **projected cost/1,000 claims** (`gpt-4o-mini` list pricing: `$0.15/1M` in, "
+                "`$0.60/1M` out; avg 380 in / 60 out tokens). Live Layer 3 accuracy numbers are "
+                "intentionally omitted rather than simulated."
             ),
             (
-                "- **Paraphrased summaries:** Small INT8 NLI models (`DeBERTa-v3-small`) are "
-                "calibrated tightly on short SNLI/MNLI premises; heavily paraphrased faithful "
-                "summaries often land in `neutral`, making dual operating point reporting "
-                "essential."
+                "- **Turkish field set (`tr_field_28`):** Curated in-house field evaluation "
+                "(not an external academic benchmark). Calibrated separately on disjoint "
+                "`tr_dev_12.jsonl`."
             ),
             (
                 "- **Peak RSS note:** In-process benchmark runs also load `pyarrow` parquet "
@@ -370,12 +563,8 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
             "pip install -e '.[dev,bench]'",
             "HF_HUB_OFFLINE=1 python -m benchmarks.run_benchmark \\",
             "  --stage held-out --ragtruth-test-limit 150 --halueval-test-limit 150 \\",
-            f"  --tau-low {cfg['tau_low']} --tau-high {cfg['tau_high']} \\",
-            f"  --bm25-threshold {cfg['bm25_threshold']} "
-            f"--bm25-rel-floor {cfg['bm25_rel_floor']} \\",
-            "  --selective-bm25-context \\",
-            "  --output benchmarks/results/v0.1.7_benchmark_summary.json \\",
-            "  --report-md benchmarks/results/v0.1.7_benchmark_report.md",
+            "  --output benchmarks/results/v0.1.9_benchmark_summary.json \\",
+            "  --report-md benchmarks/results/v0.1.9_benchmark_report.md",
             "```",
             "",
         ]
@@ -562,6 +751,11 @@ def _run_held_out(
     tr_test = load_tr_field_dataset()
 
     en_rss = measure_standalone_peak_rss(LanguageProfile.EN, strict_ram_guard=True)
+    en_acc_rss = measure_standalone_peak_rss(
+        LanguageProfile.EN_ACCURATE,
+        strict_ram_guard=True,
+        max_ram_mb=DEFAULT_EN_ACCURATE_MAX_RAM_MB,
+    )
     multi_rss = measure_standalone_peak_rss(LanguageProfile.MULTILINGUAL, strict_ram_guard=False)
 
     report: dict[str, Any] = {
@@ -571,6 +765,7 @@ def _run_held_out(
             "machine": platform.machine(),
             "python_version": platform.python_version(),
             "standalone_en_peak_rss_mb": round(en_rss, 2),
+            "standalone_en_accurate_peak_rss_mb": round(en_acc_rss, 2),
             "standalone_multi_peak_rss_mb": round(multi_rss, 2),
         },
         "config": {
@@ -579,6 +774,11 @@ def _run_held_out(
             "dev_seed": DEV_SEED,
             "tau_low": tau_low,
             "tau_high": tau_high,
+            "en_temperature": DEFAULT_EN_TEMPERATURE,
+            "en_accurate_tau_low": DEFAULT_EN_ACCURATE_TAU_LOW,
+            "en_accurate_tau_high": DEFAULT_EN_ACCURATE_TAU_HIGH,
+            "multi_tau_low": DEFAULT_MULTI_TAU_LOW,
+            "multi_tau_high": DEFAULT_MULTI_TAU_HIGH,
             "bm25_threshold": bm25_threshold,
             "bm25_rel_floor": bm25_rel_floor,
             "sentence_window": sentence_window,
@@ -589,6 +789,7 @@ def _run_held_out(
     }
 
     taxonomy_inputs: dict[str, tuple[ClaimPrediction, ...]] = {}
+    taxonomy_inputs_acc: dict[str, tuple[ClaimPrediction, ...]] = {}
 
     with OnnxNliScorer(language=LanguageProfile.EN, local_files_only=True) as en_scorer:
         for ds_name, ds_cases in (("ragtruth_test", rt_test), ("halueval_test", he_test)):
@@ -612,6 +813,28 @@ def _run_held_out(
                     taxonomy_inputs[ds_name] = res.claim_predictions
             report["datasets"][ds_name] = ds_out
 
+    with OnnxNliScorer(
+        language=LanguageProfile.EN_ACCURATE,
+        local_files_only=True,
+        max_ram_mb=DEFAULT_EN_ACCURATE_MAX_RAM_MB,
+    ) as acc_scorer:
+        for ds_name, ds_cases in (("ragtruth_test", rt_test), ("halueval_test", he_test)):
+            for mode in ("local_hybrid", "full_hybrid"):
+                res = evaluate_mode(
+                    ds_cases,
+                    mode=mode,
+                    dataset_name=ds_name,
+                    nli_scorer=acc_scorer,
+                    language=LanguageProfile.EN_ACCURATE,
+                    bm25_threshold=bm25_threshold,
+                    bm25_rel_floor=bm25_rel_floor,
+                    sentence_window=sentence_window,
+                    selective_bm25_context=selective_bm25_context,
+                )
+                report["datasets"][ds_name][f"{mode}_accurate"] = _mode_summary(res)
+                if mode == "local_hybrid":
+                    taxonomy_inputs_acc[ds_name] = res.claim_predictions
+
     with OnnxNliScorer(language=LanguageProfile.MULTILINGUAL, local_files_only=True) as tr_scorer:
         tr_out: dict[str, Any] = {}
         for mode in _ALL_MODES:
@@ -621,8 +844,6 @@ def _run_held_out(
                 dataset_name="tr_field_28",
                 nli_scorer=None if mode in {"bm25_only", "layer1_only"} else tr_scorer,
                 language=LanguageProfile.MULTILINGUAL,
-                tau_low=tau_low,
-                tau_high=tau_high,
                 bm25_threshold=bm25_threshold,
                 bm25_rel_floor=bm25_rel_floor,
                 sentence_window=sentence_window,
@@ -631,9 +852,11 @@ def _run_held_out(
             tr_out[mode] = _mode_summary(res)
             if mode == "local_hybrid":
                 taxonomy_inputs["tr_field_28"] = res.claim_predictions
+                taxonomy_inputs_acc["tr_field_28"] = res.claim_predictions
         report["datasets"]["tr_field_28"] = tr_out
 
     report["failure_taxonomy"] = build_failure_taxonomy(taxonomy_inputs)
+    report["failure_taxonomy_en_accurate"] = build_failure_taxonomy(taxonomy_inputs_acc)
     return report
 
 

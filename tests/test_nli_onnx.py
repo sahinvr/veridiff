@@ -13,6 +13,7 @@ from tokenizers.models import WordLevel
 from tokenizers.pre_tokenizers import Whitespace
 
 from veridiff import (
+    EN_TASKSOURCE_NLI_SPEC,
     EvidenceSpan,
     LanguageProfile,
     ModelSpec,
@@ -21,6 +22,7 @@ from veridiff import (
     default_cache_dir,
     get_model_spec,
     get_peak_rss_mb,
+    get_profile_defaults,
     is_model_cached,
     logits_to_nli_probabilities,
     parse_label_mapping,
@@ -81,11 +83,30 @@ def _build_in_memory_tokenizer() -> Tokenizer:
 
 def test_get_model_spec_for_en_and_multilingual() -> None:
     en = get_model_spec(LanguageProfile.EN)
+    en_acc = get_model_spec(LanguageProfile.EN_ACCURATE)
     multi = get_model_spec(LanguageProfile.MULTILINGUAL)
     assert "deberta-v3-small" in en.repo_id
+    assert en_acc == EN_TASKSOURCE_NLI_SPEC
+    assert "tasksource-nli" in en_acc.repo_id
+    assert en_acc.onnx_filename == "onnx/model_quantized.onnx"
+    assert en_acc.fallback_onnx_filename == "onnx/model_quantized.onnx"
     assert "mDeBERTa-v3-base" in multi.repo_id
     assert en.onnx_filename == "onnx/model_int8.onnx"
     assert en.fallback_onnx_filename == "onnx/model_quantized.onnx"
+
+    assert get_profile_defaults(LanguageProfile.EN) == (0.35, 0.75, 2.5)
+    assert get_profile_defaults(LanguageProfile.EN_ACCURATE) == (0.20, 0.45, 1.0)
+    assert get_profile_defaults(LanguageProfile.MULTILINGUAL) == (0.10, 0.35, 1.0)
+
+    assert OnnxNliScorer(language=LanguageProfile.EN)._temperature == pytest.approx(2.5)
+    assert OnnxNliScorer(language=LanguageProfile.EN_ACCURATE)._temperature == pytest.approx(1.0)
+    assert OnnxNliScorer(language=LanguageProfile.MULTILINGUAL)._temperature == pytest.approx(1.0)
+    assert OnnxNliScorer(
+        language=LanguageProfile.EN, model_spec=ModelSpec(repo_id="custom/nli")
+    )._temperature == pytest.approx(1.0)
+    assert OnnxNliScorer(
+        language=LanguageProfile.EN, temperature=1.8
+    )._temperature == pytest.approx(1.8)
 
 
 def test_parse_label_mapping_en_and_multilingual_orderings(tmp_path: Path) -> None:
@@ -197,6 +218,7 @@ def test_scorer_batch_inference_and_optional_token_type_ids() -> None:
     fake_session = _FakeSession([logits], input_names=("input_ids", "attention_mask"))
     scorer = OnnxNliScorer(
         language=LanguageProfile.EN,
+        temperature=1.0,
         _session=fake_session,
         _tokenizer=tok,
         _label_indices=(1, 2, 0),
@@ -238,6 +260,7 @@ def test_scorer_score_claim_selects_most_decisive_span_and_context_manager() -> 
 
     with OnnxNliScorer(
         language=LanguageProfile.EN,
+        temperature=1.0,
         _session=fake_session,
         _tokenizer=tok,
         _label_indices=(1, 2, 0),
@@ -299,6 +322,17 @@ def test_parse_label_mapping_negative_oob_and_label2id_fallback(tmp_path: Path) 
     with pytest.raises(ValueError, match="finite"):
         logits_to_nli_probabilities([1.0, float("nan"), 0.0], (0, 1, 2))
 
+    # Temperature scaling > 1 softens overconfident probabilities while preserving argmax.
+    sharp = logits_to_nli_probabilities([4.0, 0.5, 0.2], (0, 1, 2), temperature=1.0)
+    soft = logits_to_nli_probabilities([4.0, 0.5, 0.2], (0, 1, 2), temperature=2.5)
+    assert soft.entailment < sharp.entailment
+    assert soft.entailment > soft.neutral > soft.contradiction
+    for bad_t in (0.0, -1.0, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="temperature"):
+            logits_to_nli_probabilities([1.0, 0.0, 0.0], (0, 1, 2), temperature=bad_t)
+        with pytest.raises(ValueError, match="temperature"):
+            OnnxNliScorer(temperature=bad_t)
+
 
 def test_resolve_model_files_cache_first_and_error_message(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -348,6 +382,7 @@ def test_selective_context_injection_and_score_claim_spans() -> None:
     fake_session = _FakeSession(logits_queue)
     scorer = OnnxNliScorer(
         language=LanguageProfile.EN,
+        temperature=1.0,
         _session=fake_session,
         _tokenizer=tok,
         _label_indices=(1, 2, 0),

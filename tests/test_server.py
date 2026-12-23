@@ -127,6 +127,7 @@ def test_health_and_demos_endpoints(tmp_path: Path) -> None:
         assert hdata["local_files_only"] is True
         assert hdata["db_exists"] is False
         assert isinstance(hdata["peak_ram_mb"], float)
+        assert isinstance(hdata["en_accurate_model_cached"], bool)
 
         demos = client.get("/api/demos")
         assert demos.status_code == 200
@@ -181,6 +182,34 @@ def test_verify_endpoint_redaction_and_validation(tmp_path: Path) -> None:
             },
         )
         assert bad_tau.status_code == 422
+
+        # en_accurate profile resolves calibrated defaults (0.20 / 0.45 / 700 MB).
+        acc_resp = client.post(
+            "/api/verify",
+            json={
+                "answer": "Returns take 14 days.",
+                "sources": ["Returns are accepted within 14 days."],
+                "language": "en_accurate",
+            },
+        )
+        assert acc_resp.status_code == 200
+        acc_cfg = acc_resp.json()["report"]["config"]
+        assert acc_cfg["language"] == "en_accurate"
+        assert acc_cfg["tau_low"] == pytest.approx(0.20)
+        assert acc_cfg["tau_high"] == pytest.approx(0.45)
+        assert acc_cfg["max_ram_mb"] == 700
+
+        # Single-bound override conflicting with profile default rejected with 422.
+        bad_single_tau = client.post(
+            "/api/verify",
+            json={
+                "answer": "Hello.",
+                "sources": ["Hello world."],
+                "language": "multilingual",
+                "tau_low": 0.50,
+            },
+        )
+        assert bad_single_tau.status_code == 422
 
         # Unknown fields rejected (extra="forbid").
         extra = client.post(
@@ -319,6 +348,18 @@ def test_verify_upload_formats_sanitization_and_limits(tmp_path: Path) -> None:
             files=[("files", ("ok.txt", b"Returns take 14 days.", "text/plain"))],
         )
         assert bad_tau.status_code == 422
+
+        # Upload endpoint honors multilingual calibrated defaults when tau omitted.
+        multi_up = client.post(
+            "/api/verify/upload",
+            data={"answer": "Iade suresi 14 gun.", "language": "multilingual"},
+            files=[("files", ("tr.txt", b"Iade suresi 14 gun.", "text/plain"))],
+        )
+        assert multi_up.status_code == 200
+        multi_cfg = multi_up.json()["report"]["config"]
+        assert multi_cfg["tau_low"] == pytest.approx(0.10)
+        assert multi_cfg["tau_high"] == pytest.approx(0.35)
+        assert multi_cfg["max_ram_mb"] == 900
 
         # Upload endpoint honors redact_pii=True on both report and source_chunks.
         pii_resp = client.post(

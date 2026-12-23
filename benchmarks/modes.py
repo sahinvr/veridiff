@@ -17,7 +17,6 @@ from benchmarks.metrics import (
     estimate_cost_per_1k_claims,
     percentile,
 )
-from veridiff.constants import DEFAULT_TAU_HIGH, DEFAULT_TAU_LOW
 from veridiff.decompose import decompose_claims
 from veridiff.engine import (
     DEFAULT_BM25_REL_FLOOR,
@@ -120,8 +119,8 @@ def evaluate_mode(
     dataset_name: str,
     nli_scorer: NliScorerProtocol | None = None,
     language: LanguageProfile = LanguageProfile.EN,
-    tau_low: float = DEFAULT_TAU_LOW,
-    tau_high: float = DEFAULT_TAU_HIGH,
+    tau_low: float | None = None,
+    tau_high: float | None = None,
     bm25_threshold: float = 3.0,
     top_k: int = 3,
     bm25_rel_floor: float = DEFAULT_BM25_REL_FLOOR,
@@ -129,13 +128,14 @@ def evaluate_mode(
     selective_bm25_context: bool = True,
 ) -> ModeResult:
     """Run one ablation mode over ``cases`` computing both primary and strict triage metrics."""
-    config = VerificationConfig(
-        language=language,
+    config = VerificationConfig.for_profile(
+        language,
         top_k=top_k,
         tau_low=tau_low,
         tau_high=tau_high,
         enable_llm_judge=False,
     )
+    eff_tau_low = config.tau_low
     empty_numeric = NumericSignal()
     has_claim_gold = any(bool(c.hallucination_spans) for c in cases)
     has_expected_verdicts = any(c.expected_verdict is not None for c in cases)
@@ -233,7 +233,7 @@ def evaluate_mode(
                     strict_prob = max(0.0, min(1.0, 1.0 - best_nli.entailment))
                     if mode != "layer2_only" and numeric.conflicting_pairs:
                         strict_prob = max(strict_prob, 0.85)
-                    if _has_conflicting_spans(span_probs, tau_low):
+                    if _has_conflicting_spans(span_probs, eff_tau_low):
                         strict_prob = max(strict_prob, 0.55)
                 else:
                     strict_prob = 0.65

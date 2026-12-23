@@ -1,13 +1,13 @@
-# VeriDiff Release Roadmap (`v0.1.0` → `v0.1.8` → `v0.2.0`)
+# VeriDiff Release Roadmap (`v0.1.0` → `v0.1.10` → `v0.2.0`)
 
-VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: every phase in the `v0.1.x` series (`v0.1.0` through `v0.1.8`) is implemented atomically, verified, documented with exact commit/test proof, and (where required) independently audited before advancing to the next patch version. The **`v0.2.0`** cycle starts only after **`v0.1.8`** is complete and publicly released.
+VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: every phase in the `v0.1.x` series (`v0.1.0` through `v0.1.10`) is implemented atomically, verified, documented with exact commit/test proof, and (where required) independently audited before advancing to the next patch version. The **`v0.2.0`** cycle starts only after **`v0.1.10`** is complete and approved for public release.
 
 ## Active Status
 
-- **Current version:** `v0.1.8`
-- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7`, `v0.1.8`
-- **Next:** `v0.2.0` (Optional post-`v0.1` enhancements — begins after `v0.1.8` tag & public release)
-- **Target completion for `v0.1` cycle:** `v0.1.8` (public GitHub release)
+- **Current version:** `v0.1.9`
+- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7`, `v0.1.8`, `v0.1.9`
+- **Next:** `v0.1.10` (Live Layer 3 LLM Judge Pareto evaluation — Item C, plus decoupling temperature scaling from decision-gate thresholds)
+- **Target completion for `v0.1` cycle:** `v0.1.10` (public GitHub release after user approval; repo stays **Private** until then)
 
 ---
 
@@ -23,7 +23,9 @@ VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: e
 | **`v0.1.5`** | Phase 5 | Local SQLite `@trace`, PII & CLI | `store.py` (`.veridiff/traces.db`), `trace.py` (`--redact-pii`), `eval.py`, `cli.py` (`verify`, `eval run`, `eval diff`, CI exit-code gate) | `eval-code-auditor` | Done | 118 tests, 92.76% cov (`store.py` 96%, `eval.py` 90%, `cli.py` 89%, `trace.py` 86%); live CLI `eval diff` exit code `1`, `peak_rss=429.3–457.8 MB`; `PASS` |
 | **`v0.1.6`** | Phase 6 | FastAPI & Split-Pane Web UI/UX | `server.py` + `static/` (`veridiff ui`, Scroll-to-Evidence, Decision Card, 3 demos, visual `Eval Diff`, Dark/Light, `j`/`k`, JSON/MD export) | `eval-code-auditor` | Done | `82a6234` — 126 tests, 92.28% cov; live browser verified (`Peak RSS=434–456 MB`, 0 JS/CSP/network errors); CI `✓`; `PASS` |
 | **`v0.1.7`** | Phase 7 | Scientific Benchmark & Release | `RAGTruth` / `HaluEval` / 28-case TR field benchmark, `dev`-only calibration, held-out 5-way ablation, failure taxonomy, `dev`-validated `ingest`/`engine` refinements | `eval-code-auditor` | Done | `343d004` — 133 tests, 92.31% cov, `mypy --strict` across 37 files; `RAGTruth test` `local_hybrid` Resp MF1 `0.643` / AUROC `0.674`; `HaluEval` MF1 `0.729` / AUROC `0.739`; EN standalone RSS `454.1 MB` (`<500 MB`); `PASS WITH NOTES` |
-| **`v0.1.8`** | Phase 7b | Pre-Release Hardening Patch | Security `Origin` guard & pre-parse `413` cap, XOR `ExportMarkdownRequest`, async text upload decode, SQLite `?mode=ro` + sidecar `0o600` on reopen, short-QA claim preservation, strict `ingest_markdown` wrapper check, IPv6 URL brackets, Markdown `\n` escaping, benchmark harness & CI `mypy` alignment | `eval-code-auditor` | Done | 141 tests, 92.79% cov (`server.py` 91%, `store.py` 96%, `decompose.py` 94%); no-`pyarrow` CI check OK; `PASS WITH NOTES` |
+| **`v0.1.8`** | Phase 7b | Pre-Release Hardening Patch | Security `Origin` guard & pre-parse `413` cap, XOR `ExportMarkdownRequest`, async text upload decode, SQLite `?mode=ro` + sidecar `0o600` on reopen, short-QA claim preservation, strict `ingest_markdown` wrapper check, IPv6 URL brackets, Markdown `\n` escaping, benchmark harness & CI `mypy` alignment | `eval-code-auditor` | Done | `56170a4` — 141 tests, 92.79% cov (`server.py` 91%, `store.py` 96%, `decompose.py` 94%); no-`pyarrow` CI check OK; `PASS WITH NOTES` |
+| **`v0.1.9`** | Phase 7c | Calibration, Accuracy & Showcase | `en_accurate` (`Xenova/deberta-v3-base-tasksource-nli`, `onnx/model_quantized.onnx`), context-scoped `numeric.py`, `T=2.5` EN temperature scaling, disjoint `tr_dev_12.jsonl` TR calibration (`tau=0.10/0.35`), `README.md` UI screenshots, clean-venv wheel smoke test | `eval-code-auditor` | Done | 145 tests, 93.02% cov (`numeric.py` 96%, `nli_onnx.py` 92%, `schemas.py` 99%, `server.py` 91%); wheel OK (`veridiff-0.1.9-py3-none-any.whl`, `90,446 B`); no-`pyarrow` CI OK; `PASS WITH NOTES` |
+| **`v0.1.10`** | Phase 7d | Live L3 Pareto & Gate Decoupling | Item C live Layer 3 LLM Judge Pareto benchmark (Ollama / Gemini / OpenAI env key), decouple temperature-scaled ECE confidence from decision-gate thresholds, and audit P2/P3 notes (`VerificationConfig` profile defaults guard, typed `for_profile`, `app.js` offline guard, remove unused `EN_MNLI_FEVER_ANLI_SPEC`, refresh UI screenshot version badge) | `eval-code-auditor` | Planned | Deferred until LLM endpoint/key is configured |
 
 ---
 
@@ -59,9 +61,19 @@ Full held-out results and failure taxonomy are published in [benchmarks/results/
 
 ---
 
-## Queued `v0.2.x` Backlog (Starts After `v0.1.8`)
+## `v0.1.9` Quality & Calibration Outcomes
 
-Once `v0.1.8` is tagged and published, development shifts to `v0.2.x` in the same sequential style:
+- **Item A (`en_accurate`):** Pinned `Xenova/deberta-v3-base-tasksource-nli` (`onnx/model_quantized.onnx`, `tau=0.20/0.45`, `T=1.0`, `max_ram_mb=700`) after catching collapsed upstream `model_int8.onnx`/`model_uint8.onnx` exports. On held-out `RAGTruth test`: Resp AUROC `0.674 → 0.772`, Claim AUROC `0.624 → 0.722`, Claim Pos-F1 `0.170 → 0.217` (Precision `0.133 → 0.311`), Claim ECE `0.174 → 0.069`, total claim errors `227 → 163`. Standalone RSS: `560.7 MB`.
+- **Item B (`numeric.py`):** Sentence-clamped, lexical-overlap-scoped conflict matching cut held-out `numeric_unit_or_rounding` FPs `38 → 22` (`en`) and `20` (`en_accurate`).
+- **Item D (`tr_field_28`):** Calibrated `multilingual` defaults (`tau=0.10/0.35`) on disjoint `benchmarks/data/tr_dev_12.jsonl`; `tr_field_28` 3-class accuracy jumped `0.536 → 0.821` and `layer2_only` P/R moved `0.00/0.00 → 1.00/0.24`. Standalone TR RSS: `715.7 MB`.
+- **Item E (Temperature scaling + showcase + packaging):** EN `T=2.5` reduced `RAGTruth test` Resp ECE `0.344 → 0.188` and Claim ECE `0.174 → 0.114` (trade-off: fixed `tau_high=0.75` raised gray-zone escalation to `36.0%` on RAGTruth and `38.4%` on HaluEval — queued for decoupling in `v0.1.10`). Embedded 2 UI screenshots in `docs/assets/` and verified clean-venv wheel install (`veridiff-0.1.9-py3-none-any.whl`).
+- **Comparability note:** `v0.1.8` added deterministic `case_id` sorting before stratified sampling and fixed short-QA claim preservation (`RAGTruth test`: `1,080 → 1,156` claims; `HaluEval test`: `145 → 151` claims), so `v0.1.7` and `v0.1.9` `HaluEval` samples differ (`bm25_only` AUROC `0.314 → 0.133`). Full report: [benchmarks/results/v0.1.9_benchmark_report.md](benchmarks/results/v0.1.9_benchmark_report.md).
+
+---
+
+## Queued `v0.2.x` Backlog (Starts After `v0.1.10`)
+
+Once `v0.1.10` is tagged and published, development shifts to `v0.2.x` in the same sequential style:
 
 | Version | Scope | Summary |
 | :--- | :--- | :--- |

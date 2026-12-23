@@ -4,7 +4,7 @@ VeriDiff is a **local-first, zero-Docker, 3-layer hybrid hallucination verificat
 
 ## Design Constraints & Locked Contracts
 
-- **Single Lean Package:** Default install avoids PyTorch and Node.js. Core runtime uses **ONNX Runtime** (quantized INT8) targeting **`<500 MB` peak RSS RAM** on 8 GB Apple Silicon (`arm64`). PyTorch remains an optional extra (`veridiff[torch]`).
+- **Single Lean Package:** Default install avoids PyTorch and Node.js. Core runtime uses **ONNX Runtime** (quantized) targeting **`<500 MB` peak RSS RAM** for the default EN INT8 profile on 8 GB Apple Silicon (`arm64`), **`<700 MB`** for optional `en_accurate` (`Xenova/deberta-v3-base-tasksource-nli`, `onnx/model_quantized.onnx`), and **`<900 MB`** for `multilingual`/TR (`mDeBERTa-v3-base` INT8). PyTorch remains an optional extra (`veridiff[torch]`).
 - **Privacy & Zero-Cost Default:** Layer 1 (deterministic checks) and Layer 2 (local ONNX NLI) run fully offline with zero telemetry and zero API calls. Layer 3 (LLM Judge) is **OFF by default** (`enable_llm_judge=False`). Optional `--redact-pii` masks sensitive patterns before storage or optional escalation.
 - **Language Strategy:** Primary benchmark is **English** (`RAGTruth` and `HaluEval`) for comparable open-source metrics; an optional **Multilingual (Turkish)** NLI profile and a curated 25–30 case Turkish field test set evaluate real-world generalization separately.
 - **Input Scope (v1):** Plain text, Markdown, JSON/chunk lists, and text-based PDF (`pypdf`). OCR and complex table parsing are deferred to v2.
@@ -30,8 +30,12 @@ flowchart LR
 
 ### Layer Contracts
 
-1. **Layer 1 (`numeric.py`, 0 ms, $0):** Normalizes EN/TR numbers, dates, percentages, currencies, and durations (`1.5M` vs `1,500,000`, unit conversions). Emits risk signals (`mismatch_detected`, `missing_values`, `conflicting_pairs`) rather than hard regex false-positive verdicts.
-2. **Layer 2 (`nli_onnx.py`, CPU, `<500 MB` RAM):** Runs quantized INT8 ONNX models (`Xenova/nli-deberta-v3-small` for EN; `Xenova/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7` for multilingual/TR). Produces normalized `NliProbabilities` summing to `1.0`.
+1. **Layer 1 (`numeric.py`, 0 ms, $0):** Normalizes EN/TR numbers, dates, percentages, currencies, and durations (`1.5M` vs `1,500,000`, unit conversions) with sentence-clamped, lexical-overlap-scoped conflict matching to suppress cross-entity false positives. Emits risk signals (`mismatch_detected`, `missing_values`, `conflicting_pairs`) rather than hard regex verdicts.
+2. **Layer 2 (`nli_onnx.py`, CPU):** Runs quantized ONNX models with dev-calibrated profile defaults (`VerificationConfig.for_profile()` and `get_profile_defaults()`):
+   - `en` (default): `Xenova/nli-deberta-v3-small` (`onnx/model_int8.onnx`), `tau=0.35/0.75`, `T=2.5`, `max_ram_mb=500`
+   - `en_accurate`: `Xenova/deberta-v3-base-tasksource-nli` (`onnx/model_quantized.onnx`), `tau=0.20/0.45`, `T=1.0`, `max_ram_mb=700`
+   - `multilingual`/TR: `Xenova/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7` (`onnx/model_int8.onnx`), `tau=0.10/0.35`, `T=1.0`, `max_ram_mb=900`
+   Produces normalized `NliProbabilities` summing to `1.0`.
 3. **Calibration Gate & Layer 3 (`engine.py`, `llm_judge.py`):**
    - **High confidence (`>= tau_high`):** `entailment >= tau_high` with no numeric risk and no conflicting evidence spans → `SUPPORTED`; `contradiction >= tau_high` → `CONTRADICTED`.
    - **Low-signal neutral (`max(entailment, contradiction) < tau_low`):** with no numeric conflict → `UNSUPPORTED` locally (avoids wasting Layer 3 on clearly ungrounded claims).
@@ -45,7 +49,7 @@ All contracts use immutable, strict Pydantic v2 models (`extra="forbid"`, `froze
 - `EvidenceSpan`: `source_id`, `chunk_id`, `section`, `text`, `start_char`, `end_char`, `page_num`, `retrieval_score`
 - `LayerSignals`: `numeric`, `nli_probs`, `nli_model`, `gate_reason`, `llm_escalated`, `llm_model`, `llm_rationale`
 - `ClaimResult`: `claim_id`, `claim_text`, `context_prefix`, `verdict`, `confidence`, `evidence_spans`, `signals`, `latency_ms`
-- `VerificationConfig`: privacy-first defaults (`enable_llm_judge=False`, `redact_pii=False`, `max_ram_mb=500`, `tau_low=0.35`, `tau_high=0.75`)
+- `VerificationConfig`: privacy-first defaults (`enable_llm_judge=False`, `redact_pii=False`, `max_ram_mb=500`, `tau_low=0.35`, `tau_high=0.75`), plus `VerificationConfig.for_profile(language, ...)` for calibrated `en`, `en_accurate`, and `multilingual` presets
 - `VerificationReport`: exact claim verdict rates (`faithfulness_score`, `contradiction_rate`, `unsupported_rate`) validated to sum to `1.0` when claims are present and `0.0` when empty (never fabricating `1.0` faithfulness)
 - `EvalDiffReport`: baseline vs candidate deltas, `regressions` (`PASS -> FAIL`), `improvements` (`FAIL -> PASS`), and `gate_passed` / `gate_reasons`
 
@@ -63,9 +67,9 @@ All contracts use immutable, strict Pydantic v2 models (`extra="forbid"`, `froze
    - *(Reference)* LLM-as-a-Judge only (Pareto cost vs accuracy baseline)
 5. **Honest Failure Taxonomy & CI Discipline:** Errors are categorized (multi-hop reasoning, pronoun/context loss, Turkish NLI limits, numeric rounding/unit ambiguity). Every phase gate requires passing `ruff`, `mypy --strict`, and deterministic offline `pytest`.
 
-## `v0.1.x` Sequential Versions (`v0.1.0` → `v0.1.8`)
+## `v0.1.x` Sequential Versions (`v0.1.0` → `v0.1.10`)
 
-> Live commit hashes, test/coverage proof, and the queued `v0.2.x` backlog (starting after `v0.1.8`) are tracked in [ROADMAP.md](ROADMAP.md).
+> Live commit hashes, test/coverage proof, and the queued `v0.2.x` backlog (starting after `v0.1.10`) are tracked in [ROADMAP.md](ROADMAP.md).
 
 | Version | Scope | Status | Audit Gate |
 | :--- | :--- | :--- | :--- |
@@ -77,4 +81,6 @@ All contracts use immutable, strict Pydantic v2 models (`extra="forbid"`, `froze
 | **`v0.1.5`** | Local SQLite `.veridiff/traces.db`, `@trace`, `--redact-pii`, CLI `eval diff` | Done | `eval-code-auditor` (`PASS`) |
 | **`v0.1.6`** | FastAPI + embedded Split-Pane Web UI/UX (`veridiff ui`) | Done | `eval-code-auditor` (`PASS`) |
 | **`v0.1.7`** | RAGTruth / HaluEval / TR benchmark, 5-way ablation, failure analysis, public release | Done | `eval-code-auditor` (`PASS WITH NOTES`) |
-| **`v0.1.8`** | Pre-release hardening: Origin/413 guards, SQLite `?mode=ro`, short-QA claims, CI alignment | Done | `eval-code-auditor` |
+| **`v0.1.8`** | Pre-release hardening: Origin/413 guards, SQLite `?mode=ro`, short-QA claims, CI alignment | Done | `eval-code-auditor` (`PASS WITH NOTES`) |
+| **`v0.1.9`** | `en_accurate` Tasksource-NLI profile, context-scoped numeric check, temperature scaling, TR calibration, README UI screenshots | Done | `eval-code-auditor` (`PASS WITH NOTES`) |
+| **`v0.1.10`** | Live Layer 3 LLM Judge Pareto evaluation (`Item C`) & temperature/gate decoupling | Planned | — |

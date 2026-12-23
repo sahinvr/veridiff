@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
-from veridiff.schemas import EvidenceSpan, NumericSignal
+from veridiff.schemas import EvidenceSpan, NumericSignal, SourceChunk
 
 DateTuple = tuple[int | None, int | None, int | None]
 
@@ -991,21 +991,204 @@ def _quantities_match(claim_q: NormalizedQuantity, evidence_q: NormalizedQuantit
     return _values_close(claim_q.value, evidence_q.value, tol)
 
 
+_NUMERIC_STOPWORDS: frozenset[str] = frozenset(
+    {
+        # English
+        "at",
+        "in",
+        "on",
+        "of",
+        "to",
+        "by",
+        "as",
+        "or",
+        "an",
+        "if",
+        "it",
+        "he",
+        "we",
+        "us",
+        "no",
+        "so",
+        "up",
+        "do",
+        "go",
+        "my",
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "into",
+        "over",
+        "under",
+        "that",
+        "this",
+        "these",
+        "those",
+        "was",
+        "were",
+        "are",
+        "is",
+        "be",
+        "been",
+        "being",
+        "has",
+        "have",
+        "had",
+        "will",
+        "would",
+        "can",
+        "could",
+        "may",
+        "might",
+        "should",
+        "not",
+        "but",
+        "per",
+        "about",
+        "around",
+        "also",
+        "than",
+        "then",
+        "when",
+        "where",
+        "which",
+        "while",
+        "after",
+        "before",
+        "during",
+        "within",
+        "more",
+        "less",
+        "most",
+        "such",
+        "their",
+        "there",
+        "its",
+        "his",
+        "her",
+        "they",
+        "them",
+        "she",
+        "our",
+        "your",
+        "you",
+        # Turkish
+        "de",
+        "da",
+        "ki",
+        "mi",
+        "mı",
+        "mu",
+        "mü",
+        "ne",
+        "en",
+        "az",
+        "ve",
+        "ile",
+        "bir",
+        "bu",
+        "şu",
+        "için",
+        "olan",
+        "olarak",
+        "göre",
+        "kadar",
+        "daha",
+        "çok",
+        "tüm",
+        "ise",
+        "veya",
+        "ama",
+        "ancak",
+        "fakat",
+        "sonra",
+        "önce",
+        "üzeri",
+        "üzerinde",
+        "altında",
+        "içinde",
+        "olup",
+        "bulunan",
+    }
+)
+_CTX_TOKEN_RE = re.compile(r"[a-zçğıöşü]{2,}", re.UNICODE)
+_EV_SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+_LOCAL_WINDOW_CHARS = 60
+
+
+def _context_tokens(text: str) -> frozenset[str]:
+    norm = _lower_tr_keep_len(unicodedata.normalize("NFC", text))
+    return frozenset(tok for tok in _CTX_TOKEN_RE.findall(norm) if tok not in _NUMERIC_STOPWORDS)
+
+
+def _sentence_bounds(text: str) -> list[tuple[int, int]]:
+    bounds: list[tuple[int, int]] = []
+    cursor = 0
+    for match in _EV_SENT_SPLIT_RE.finditer(text):
+        if match.start() > cursor:
+            bounds.append((cursor, match.start()))
+        cursor = match.end()
+    if cursor < len(text):
+        bounds.append((cursor, len(text)))
+    return bounds if bounds else [(0, len(text))]
+
+
+@dataclass(frozen=True, slots=True)
+class _ContextualEvidenceQty:
+    qty: NormalizedQuantity
+    sent_tokens: frozenset[str]
+    local_tokens: frozenset[str]
+
+
 def _closest_conflict_evidence(
     claim_q: NormalizedQuantity,
-    evidence_quantities: Sequence[NormalizedQuantity],
+    evidence_entries: Sequence[_ContextualEvidenceQty],
+    *,
+    claim_tokens: frozenset[str],
+    claim_local_tokens: frozenset[str],
+    multi_sentence_evidence: bool,
 ) -> NormalizedQuantity | None:
     if claim_q.kind is QuantityKind.DATE:
-        conflicting = [
-            ev
-            for ev in evidence_quantities
-            if ev.kind is QuantityKind.DATE and _dates_conflict(claim_q, ev)
+        candidates = [
+            entry
+            for entry in evidence_entries
+            if entry.qty.kind is QuantityKind.DATE and _dates_conflict(claim_q, entry.qty)
         ]
-        if not conflicting:
+    else:
+        candidates = [entry for entry in evidence_entries if entry.qty.kind is claim_q.kind]
+
+    if not candidates:
+        return None
+
+    # Scope conflicts lexically to avoid cross-entity false positives on unrelated numbers/dates.
+    if claim_q.kind is QuantityKind.NUMBER:
+        scoped: list[_ContextualEvidenceQty] = []
+        for entry in candidates:
+            local_ov = len(claim_local_tokens & entry.local_tokens)
+            sent_ov = len(claim_tokens & entry.sent_tokens)
+            if local_ov >= 1 or sent_ov >= 2 or (not multi_sentence_evidence and sent_ov >= 1):
+                scoped.append(entry)
+        candidates = scoped
+        if not candidates:
             return None
+    elif multi_sentence_evidence and claim_tokens:
+        with_overlap = [
+            entry
+            for entry in candidates
+            if (claim_local_tokens & entry.local_tokens) or (claim_tokens & entry.sent_tokens)
+        ]
+        if not with_overlap:
+            return None
+        candidates = with_overlap
+
+    if claim_q.kind is QuantityKind.DATE:
         claim_cands = _date_candidates(claim_q)
 
-        def _date_rank(ev: NormalizedQuantity) -> tuple[int, int]:
+        def _date_rank(entry: _ContextualEvidenceQty) -> tuple[int, int, int, int]:
+            local_ov = len(claim_local_tokens & entry.local_tokens)
+            sent_ov = len(claim_tokens & entry.sent_tokens)
             best_matches = max(
                 sum(
                     1
@@ -1013,39 +1196,39 @@ def _closest_conflict_evidence(
                     if cv is not None and ev_v is not None and cv == ev_v
                 )
                 for c_parts in claim_cands
-                for e_parts in _date_candidates(ev)
+                for e_parts in _date_candidates(entry.qty)
             )
-            return (-best_matches, ev.start_char)
+            return (-local_ov, -sent_ov, -best_matches, entry.qty.start_char)
 
-        return min(conflicting, key=_date_rank)
+        return min(candidates, key=_date_rank).qty
 
-    same_kind = [ev for ev in evidence_quantities if ev.kind is claim_q.kind]
-    if not same_kind:
-        return None
     if claim_q.value is None:
-        return same_kind[0]
+        return candidates[0].qty
     target_val = claim_q.value
 
     if claim_q.kind is QuantityKind.CURRENCY:
 
-        def _curr_rank(ev: NormalizedQuantity) -> tuple[int, float, int]:
-            same_code = 0 if ev.unit == claim_q.unit else 1
-            dist = math.inf if ev.value is None else abs(ev.value - target_val)
-            return (same_code, dist, ev.start_char)
+        def _curr_rank(entry: _ContextualEvidenceQty) -> tuple[int, int, int, float, int]:
+            local_ov = len(claim_local_tokens & entry.local_tokens)
+            sent_ov = len(claim_tokens & entry.sent_tokens)
+            same_code = 0 if entry.qty.unit == claim_q.unit else 1
+            dist = math.inf if entry.qty.value is None else abs(entry.qty.value - target_val)
+            return (same_code, -local_ov, -sent_ov, dist, entry.qty.start_char)
 
-        return min(same_kind, key=_curr_rank)
+        return min(candidates, key=_curr_rank).qty
 
-    def _num_rank(ev: NormalizedQuantity) -> tuple[float, int]:
-        if ev.value is None:
-            return (math.inf, ev.start_char)
-        return (abs(ev.value - target_val), ev.start_char)
+    def _num_rank(entry: _ContextualEvidenceQty) -> tuple[int, int, float, int]:
+        local_ov = len(claim_local_tokens & entry.local_tokens)
+        sent_ov = len(claim_tokens & entry.sent_tokens)
+        dist = math.inf if entry.qty.value is None else abs(entry.qty.value - target_val)
+        return (-local_ov, -sent_ov, dist, entry.qty.start_char)
 
-    return min(same_kind, key=_num_rank)
+    return min(candidates, key=_num_rank).qty
 
 
 def check_numeric_consistency(
     claim_text: str,
-    evidence_texts: Sequence[str] | Sequence[EvidenceSpan] | str,
+    evidence_texts: Sequence[str] | Sequence[EvidenceSpan] | Sequence[SourceChunk] | str,
 ) -> NumericSignal:
     """Compare quantitative mentions in ``claim_text`` against retrieved evidence spans."""
     claim_quantities = extract_quantities(claim_text)
@@ -1056,21 +1239,59 @@ def check_numeric_consistency(
         raw_ev_texts: list[str] = [evidence_texts]
     else:
         raw_ev_texts = [
-            item.text if isinstance(item, EvidenceSpan) else item for item in evidence_texts
+            item.text if isinstance(item, (EvidenceSpan, SourceChunk)) else item
+            for item in evidence_texts
         ]
 
-    evidence_quantities: list[NormalizedQuantity] = []
+    evidence_entries: list[_ContextualEvidenceQty] = []
+    total_ev_sentences = 0
     for ev_text in raw_ev_texts:
-        evidence_quantities.extend(extract_quantities(ev_text))
+        ev_norm = unicodedata.normalize("NFC", ev_text)
+        s_bounds = _sentence_bounds(ev_norm)
+        total_ev_sentences += len(s_bounds)
+        s_tokens = [(s, e, _context_tokens(ev_norm[s:e])) for s, e in s_bounds]
+        for ev_q in extract_quantities(ev_norm):
+            sent_start, sent_end = 0, len(ev_norm)
+            sent_tok: frozenset[str] = frozenset()
+            for s, e, toks in s_tokens:
+                if s <= ev_q.start_char < e:
+                    sent_start, sent_end = s, e
+                    sent_tok = toks
+                    break
+            # Clamp the local window to the owning sentence so neighboring entities never bleed.
+            loc_start = max(sent_start, ev_q.start_char - _LOCAL_WINDOW_CHARS)
+            loc_end = min(sent_end, ev_q.end_char + _LOCAL_WINDOW_CHARS)
+            evidence_entries.append(
+                _ContextualEvidenceQty(
+                    qty=ev_q,
+                    sent_tokens=sent_tok,
+                    local_tokens=_context_tokens(ev_norm[loc_start:loc_end]),
+                )
+            )
+
+    claim_norm = unicodedata.normalize("NFC", claim_text)
+    claim_tokens = _context_tokens(claim_norm)
+    multi_sentence_evidence = total_ev_sentences > 1
+    all_ev_quantities = [entry.qty for entry in evidence_entries]
 
     missing_values: list[str] = []
     conflicting_pairs: list[tuple[str, str]] = []
 
     for claim_q in claim_quantities:
-        if any(_quantities_match(claim_q, ev_q) for ev_q in evidence_quantities):
+        if any(_quantities_match(claim_q, ev_q) for ev_q in all_ev_quantities):
             continue
 
-        conflict_ev = _closest_conflict_evidence(claim_q, evidence_quantities)
+        c_loc_start = max(0, claim_q.start_char - _LOCAL_WINDOW_CHARS)
+        c_loc_end = min(len(claim_norm), claim_q.end_char + _LOCAL_WINDOW_CHARS)
+        c_local_tokens = _context_tokens(claim_norm[c_loc_start:c_loc_end])
+
+        conflict_ev = _closest_conflict_evidence(
+            claim_q,
+            evidence_entries,
+            claim_tokens=claim_tokens,
+            claim_local_tokens=c_local_tokens,
+            multi_sentence_evidence=multi_sentence_evidence,
+        )
         if conflict_ev is not None:
             conflicting_pairs.append((claim_q.raw, conflict_ev.raw))
         else:

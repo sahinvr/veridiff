@@ -24,7 +24,7 @@ from veridiff import (
 
 
 def test_package_version() -> None:
-    assert __version__ == "0.1.8"
+    assert __version__ == "0.1.9"
 
 
 def test_verification_config_privacy_and_local_defaults() -> None:
@@ -36,6 +36,27 @@ def test_verification_config_privacy_and_local_defaults() -> None:
     assert cfg.redact_pii is False
     assert cfg.max_ram_mb == 500
     assert cfg.tau_low < cfg.tau_high
+
+
+def test_verification_config_for_profile_defaults_and_overrides() -> None:
+    en = VerificationConfig.for_profile(LanguageProfile.EN)
+    assert (en.tau_low, en.tau_high, en.max_ram_mb) == (0.35, 0.75, 500)
+
+    acc = VerificationConfig.for_profile(LanguageProfile.EN_ACCURATE)
+    assert (acc.tau_low, acc.tau_high, acc.max_ram_mb) == (0.20, 0.45, 700)
+
+    multi = VerificationConfig.for_profile(LanguageProfile.MULTILINGUAL)
+    assert (multi.tau_low, multi.tau_high, multi.max_ram_mb) == (0.10, 0.35, 900)
+
+    overridden = VerificationConfig.for_profile(
+        LanguageProfile.EN_ACCURATE, tau_high=0.60, top_k=5, tau_low=None
+    )
+    assert overridden.tau_low == pytest.approx(0.20)
+    assert overridden.tau_high == pytest.approx(0.60)
+    assert overridden.top_k == 5
+
+    with pytest.raises(ValidationError, match="strictly less than tau_high"):
+        VerificationConfig.for_profile(LanguageProfile.EN_ACCURATE, tau_low=0.50)
 
 
 @pytest.mark.parametrize(("tau_low", "tau_high"), [(0.5, 0.5), (0.8, 0.4), (0.9, 0.9)])

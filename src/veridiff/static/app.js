@@ -278,6 +278,20 @@
     document.getElementById("language-select").value = demo.language;
 
     if (
+      demo.language === "en_accurate" &&
+      state.health &&
+      state.health.local_files_only &&
+      !state.health.en_accurate_model_cached
+    ) {
+      setComposerOpen(true);
+      showStatus(
+        "EN Accurate (Tasksource-NLI) model is not cached locally in offline mode. Switch Model profile to EN or cache it first.",
+        true
+      );
+      return;
+    }
+
+    if (
       demo.language === "multilingual" &&
       state.health &&
       state.health.local_files_only &&

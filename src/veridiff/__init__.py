@@ -31,6 +31,7 @@ from veridiff.ingest import (
     ingest_text,
 )
 from veridiff.layers import (
+    EN_TASKSOURCE_NLI_SPEC,
     HttpLlmJudge,
     LlmJudgeConfig,
     LlmJudgeDecision,
@@ -47,6 +48,7 @@ from veridiff.layers import (
     extract_quantities,
     get_model_spec,
     get_peak_rss_mb,
+    get_profile_defaults,
     is_model_cached,
     logits_to_nli_probabilities,
     parse_judge_response,
@@ -83,9 +85,10 @@ from veridiff.store import (
 )
 from veridiff.trace import redact_report_pii, trace
 
-__version__ = "0.1.8"
+__version__ = "0.1.9"
 
 __all__ = [
+    "EN_TASKSOURCE_NLI_SPEC",
     "RESERVED_TEST_SEEDS",
     "BM25Retriever",
     "CaseRegression",
@@ -140,6 +143,7 @@ __all__ = [
     "format_verification_markdown",
     "get_model_spec",
     "get_peak_rss_mb",
+    "get_profile_defaults",
     "ingest_file",
     "ingest_json",
     "ingest_markdown",

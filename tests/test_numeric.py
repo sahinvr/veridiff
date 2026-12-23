@@ -348,9 +348,46 @@ def test_hyphenated_durations_and_units() -> None:
     assert not check_numeric_consistency(
         "Trial is 14 days.", "Starts with a 2-week trial."
     ).mismatch_detected
+
+
+def test_context_scoped_conflict_matching_reduces_unrelated_entity_fps() -> None:
+    # Unrelated number in a separate sentence must NOT become a hard conflict pair.
+    unrelated = check_numeric_consistency(
+        "Anne Frank died at age 15.",
+        "In 1944, 200 people worked at the factory. Anne Frank lived in Amsterdam.",
+    )
+    assert unrelated.mismatch_detected is True
+    assert unrelated.conflicting_pairs == ()
+    assert "15" in unrelated.missing_values
+
+    # Multi-entity same-kind currency conflict picks the matching entity ("Team tier $49").
+    multi_entity = check_numeric_consistency(
+        "The Team tier costs $29 per month.",
+        "Enterprise plans cost $99 per month. The Team tier costs $49 per month.",
+    )
+    assert multi_entity.conflicting_pairs == (("$29", "$49"),)
     assert not check_numeric_consistency(
         "Limit is 10 km.", "Covers a 10-km radius."
     ).mismatch_detected
     assert not check_numeric_consistency(
         "Upload is 512 MB.", "Supports 512-MB files."
     ).mismatch_detected
+
+
+def test_check_numeric_consistency_accepts_source_chunk() -> None:
+    from veridiff.schemas import SourceChunk
+
+    chunk = SourceChunk(
+        source_id="policy.md",
+        chunk_id="policy.md#c0",
+        text="Standard customers may request a refund within 14 days.",
+        start_char=0,
+        end_char=55,
+    )
+    ok = check_numeric_consistency("Refunds take 14 days.", (chunk,))
+    assert ok.has_numeric_claim is True
+    assert ok.mismatch_detected is False
+
+    conflict = check_numeric_consistency("Refunds take 30 days.", (chunk,))
+    assert conflict.mismatch_detected is True
+    assert conflict.conflicting_pairs == (("30 days", "14 days"),)

@@ -12,6 +12,7 @@ from veridiff.layers.llm_judge import (
     redact_pii_text,
 )
 from veridiff.layers.nli_onnx import (
+    EN_TASKSOURCE_NLI_SPEC,
     ModelSpec,
     OnnxNliScorer,
     ResolvedModelFiles,
@@ -19,6 +20,7 @@ from veridiff.layers.nli_onnx import (
     default_cache_dir,
     get_model_spec,
     get_peak_rss_mb,
+    get_profile_defaults,
     is_model_cached,
     logits_to_nli_probabilities,
     parse_label_mapping,
@@ -32,6 +34,7 @@ from veridiff.layers.numeric import (
 )
 
 __all__ = [
+    "EN_TASKSOURCE_NLI_SPEC",
     "HttpLlmJudge",
     "LlmJudgeConfig",
     "LlmJudgeDecision",
@@ -48,6 +51,7 @@ __all__ = [
     "extract_quantities",
     "get_model_spec",
     "get_peak_rss_mb",
+    "get_profile_defaults",
     "is_model_cached",
     "logits_to_nli_probabilities",
     "parse_judge_response",

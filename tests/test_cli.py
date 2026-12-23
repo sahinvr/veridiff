@@ -75,6 +75,52 @@ def test_cli_verify_formats_and_fail_on_contradiction(
     # Missing source returns exit code 2.
     assert main(["verify", "--answer", "Hello."], _nli_scorer=_CliStubNli()) == 2
 
+    # Profile-calibrated defaults apply automatically when --tau-low/--tau-high are omitted.
+    assert (
+        main(
+            [
+                "verify",
+                "--answer",
+                "Returns take 14 days.",
+                "--source-text",
+                "Policy allows 14-day refunds.",
+                "--language",
+                "en_accurate",
+                "--format",
+                "json",
+            ],
+            _nli_scorer=_CliStubNli(),
+        )
+        == 0
+    )
+    acc_out = json.loads(capsys.readouterr().out)
+    assert acc_out["config"]["language"] == "en_accurate"
+    assert acc_out["config"]["tau_low"] == pytest.approx(0.20)
+    assert acc_out["config"]["tau_high"] == pytest.approx(0.45)
+    assert acc_out["config"]["max_ram_mb"] == 700
+
+    assert (
+        main(
+            [
+                "verify",
+                "--answer",
+                "Iade 14 gun.",
+                "--source-text",
+                "Iade 14 gun.",
+                "--language",
+                "multilingual",
+                "--format",
+                "json",
+            ],
+            _nli_scorer=_CliStubNli(),
+        )
+        == 0
+    )
+    tr_out = json.loads(capsys.readouterr().out)
+    assert tr_out["config"]["tau_low"] == pytest.approx(0.10)
+    assert tr_out["config"]["tau_high"] == pytest.approx(0.35)
+    assert tr_out["config"]["max_ram_mb"] == 900
+
 
 def test_cli_eval_run_and_diff_exit_codes(
     capsys: pytest.CaptureFixture[str], tmp_path: Path

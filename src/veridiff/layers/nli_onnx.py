@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import json
+import math
 import os
 import re
 import resource
@@ -20,9 +21,17 @@ import numpy as np
 import numpy.typing as npt
 
 from veridiff.constants import (
+    DEFAULT_EN_ACCURATE_NLI_MODEL,
+    DEFAULT_EN_ACCURATE_TAU_HIGH,
+    DEFAULT_EN_ACCURATE_TAU_LOW,
     DEFAULT_EN_NLI_MODEL,
+    DEFAULT_EN_TEMPERATURE,
     DEFAULT_MAX_RAM_MB,
     DEFAULT_MULTI_NLI_MODEL,
+    DEFAULT_MULTI_TAU_HIGH,
+    DEFAULT_MULTI_TAU_LOW,
+    DEFAULT_TAU_HIGH,
+    DEFAULT_TAU_LOW,
 )
 from veridiff.schemas import EvidenceSpan, LanguageProfile, NliProbabilities
 
@@ -68,11 +77,34 @@ class ResolvedModelFiles:
     config_path: Path
 
 
+EN_TASKSOURCE_NLI_SPEC = ModelSpec(
+    repo_id=DEFAULT_EN_ACCURATE_NLI_MODEL,
+    onnx_filename="onnx/model_quantized.onnx",
+    fallback_onnx_filename="onnx/model_quantized.onnx",
+)
+EN_MNLI_FEVER_ANLI_SPEC = ModelSpec(
+    repo_id="Xenova/DeBERTa-v3-base-mnli-fever-anli",
+    onnx_filename="onnx/model_quantized.onnx",
+    fallback_onnx_filename="onnx/model_quantized.onnx",
+)
+
+
 def get_model_spec(language: LanguageProfile) -> ModelSpec:
-    """Return the default quantized INT8 ONNX NLI model specification for ``language``."""
+    """Return the default quantized ONNX NLI model specification for ``language``."""
+    if language is LanguageProfile.EN_ACCURATE:
+        return EN_TASKSOURCE_NLI_SPEC
     if language is LanguageProfile.MULTILINGUAL:
         return ModelSpec(repo_id=DEFAULT_MULTI_NLI_MODEL)
     return ModelSpec(repo_id=DEFAULT_EN_NLI_MODEL)
+
+
+def get_profile_defaults(language: LanguageProfile) -> tuple[float, float, float]:
+    """Return dev-calibrated ``(tau_low, tau_high, temperature)`` defaults for ``language``."""
+    if language is LanguageProfile.EN_ACCURATE:
+        return (DEFAULT_EN_ACCURATE_TAU_LOW, DEFAULT_EN_ACCURATE_TAU_HIGH, 1.0)
+    if language is LanguageProfile.MULTILINGUAL:
+        return (DEFAULT_MULTI_TAU_LOW, DEFAULT_MULTI_TAU_HIGH, 1.0)
+    return (DEFAULT_TAU_LOW, DEFAULT_TAU_HIGH, DEFAULT_EN_TEMPERATURE)
 
 
 def default_cache_dir() -> Path:
@@ -267,8 +299,13 @@ def parse_label_mapping(config_path: Path) -> tuple[int, int, int]:
 def logits_to_nli_probabilities(
     logits: Sequence[float] | npt.NDArray[np.floating[Any]],
     label_indices: tuple[int, int, int],
+    *,
+    temperature: float = 1.0,
 ) -> NliProbabilities:
-    """Apply numerically stable softmax to 3-class logits and map to ``NliProbabilities``."""
+    """Apply temperature-scaled stable softmax to 3-class logits and map to probabilities."""
+    if not math.isfinite(temperature) or temperature <= 0.0:
+        raise ValueError(f"temperature must be finite and > 0.0, got {temperature}.")
+
     arr = np.asarray(logits, dtype=np.float64)
     if arr.ndim != 1 or arr.shape[0] < 3:
         raise ValueError(f"Expected 1D logits array with >= 3 classes, got shape {arr.shape}.")
@@ -281,7 +318,7 @@ def logits_to_nli_probabilities(
                 f"Label index {idx} is out of bounds for logits length {arr.shape[0]}."
             )
 
-    shifted = arr - float(np.max(arr))
+    shifted = (arr - float(np.max(arr))) / float(temperature)
     exp_vals = np.exp(shifted)
     denom = float(np.sum(exp_vals))
     if denom <= 0.0 or not np.isfinite(denom):
@@ -365,6 +402,7 @@ class OnnxNliScorer:
         num_threads: int = 2,
         max_ram_mb: int = DEFAULT_MAX_RAM_MB,
         strict_ram_guard: bool = False,
+        temperature: float | None = None,
         _session: Any = None,
         _tokenizer: Any = None,
         _label_indices: tuple[int, int, int] | None = None,
@@ -376,6 +414,13 @@ class OnnxNliScorer:
         if max_ram_mb < 128:
             raise ValueError(f"max_ram_mb must be >= 128, got {max_ram_mb}.")
 
+        if temperature is None:
+            resolved_temperature = get_profile_defaults(language)[2] if model_spec is None else 1.0
+        else:
+            resolved_temperature = temperature
+        if not math.isfinite(resolved_temperature) or resolved_temperature <= 0.0:
+            raise ValueError(f"temperature must be finite and > 0.0, got {resolved_temperature}.")
+
         self._spec = model_spec if model_spec is not None else get_model_spec(language)
         self._cache_dir = cache_dir
         self._model_dir = model_dir
@@ -384,6 +429,7 @@ class OnnxNliScorer:
         self._num_threads = num_threads
         self._max_ram_mb = max_ram_mb
         self._strict_ram_guard = strict_ram_guard
+        self._temperature = float(resolved_temperature)
 
         self._session: Any = _session
         self._tokenizer: Any = _tokenizer
@@ -503,7 +549,11 @@ class OnnxNliScorer:
                 )
 
             for row in logits_batch:
-                results.append(logits_to_nli_probabilities(row, self._label_indices))
+                results.append(
+                    logits_to_nli_probabilities(
+                        row, self._label_indices, temperature=self._temperature
+                    )
+                )
 
         return tuple(results)
 

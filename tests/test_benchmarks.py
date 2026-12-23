@@ -79,6 +79,26 @@ def test_tr_field_dataset_has_balanced_verdicts() -> None:
     assert any(not c.hallucinated for c in cases)
 
 
+def test_tr_dev_and_field_datasets_are_strictly_disjoint() -> None:
+    from pathlib import Path
+
+    dev_path = Path(__file__).resolve().parent.parent / "benchmarks" / "data" / "tr_dev_12.jsonl"
+    dev_cases = load_tr_field_dataset(dev_path)
+    field_cases = load_tr_field_dataset()
+    assert len(dev_cases) == 12
+    assert {c.expected_verdict for c in dev_cases} == {
+        Verdict.SUPPORTED,
+        Verdict.UNSUPPORTED,
+        Verdict.CONTRADICTED,
+    }
+    dev_ids = {c.case_id for c in dev_cases}
+    field_ids = {c.case_id for c in field_cases}
+    assert dev_ids.isdisjoint(field_ids)
+    dev_answers = {c.answer.strip().lower() for c in dev_cases}
+    field_answers = {c.answer.strip().lower() for c in field_cases}
+    assert dev_answers.isdisjoint(field_answers)
+
+
 def test_failure_taxonomy_and_dual_operating_points() -> None:
     from benchmarks.datasets import BenchmarkCase
     from benchmarks.modes import ClaimPrediction, evaluate_mode

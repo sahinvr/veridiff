@@ -10,7 +10,13 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from veridiff.constants import (
+    DEFAULT_EN_ACCURATE_MAX_RAM_MB,
+    DEFAULT_EN_ACCURATE_TAU_HIGH,
+    DEFAULT_EN_ACCURATE_TAU_LOW,
     DEFAULT_MAX_RAM_MB,
+    DEFAULT_MULTI_MAX_RAM_MB,
+    DEFAULT_MULTI_TAU_HIGH,
+    DEFAULT_MULTI_TAU_LOW,
     DEFAULT_TAU_HIGH,
     DEFAULT_TAU_LOW,
     PROBABILITY_SUM_TOLERANCE,
@@ -29,6 +35,7 @@ class LanguageProfile(StrEnum):
     """Active NLI language profile."""
 
     EN = "en"
+    EN_ACCURATE = "en_accurate"
     MULTILINGUAL = "multilingual"
 
 
@@ -186,6 +193,39 @@ class VerificationConfig(_StrictModel):
                 f"tau_low ({self.tau_low}) must be strictly less than tau_high ({self.tau_high})."
             )
         return self
+
+    @classmethod
+    def for_profile(
+        cls,
+        language: LanguageProfile,
+        **overrides: object,
+    ) -> VerificationConfig:
+        """Build a ``VerificationConfig`` using dev-calibrated defaults for ``language``."""
+        if language is LanguageProfile.EN_ACCURATE:
+            defaults: dict[str, object] = {
+                "language": language,
+                "tau_low": DEFAULT_EN_ACCURATE_TAU_LOW,
+                "tau_high": DEFAULT_EN_ACCURATE_TAU_HIGH,
+                "max_ram_mb": DEFAULT_EN_ACCURATE_MAX_RAM_MB,
+            }
+        elif language is LanguageProfile.MULTILINGUAL:
+            defaults = {
+                "language": language,
+                "tau_low": DEFAULT_MULTI_TAU_LOW,
+                "tau_high": DEFAULT_MULTI_TAU_HIGH,
+                "max_ram_mb": DEFAULT_MULTI_MAX_RAM_MB,
+            }
+        else:
+            defaults = {
+                "language": language,
+                "tau_low": DEFAULT_TAU_LOW,
+                "tau_high": DEFAULT_TAU_HIGH,
+                "max_ram_mb": DEFAULT_MAX_RAM_MB,
+            }
+        for key, value in overrides.items():
+            if value is not None:
+                defaults[key] = value
+        return cls.model_validate(defaults)
 
 
 class VerificationReport(_StrictModel):
