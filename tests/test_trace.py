@@ -136,30 +136,9 @@ def test_redact_report_pii_direct() -> None:
 
 
 def test_trace_nested_metadata_and_explicit_config_redact_pii(tmp_path: Path) -> None:
-    from veridiff import LlmJudgeDecision, VerificationConfig
+    from veridiff import VerificationConfig
 
     db = tmp_path / "nested.db"
-    seen_claims: list[str] = []
-
-    class _SpyJudge:
-        def judge(
-            self,
-            claim_text: str,
-            evidence_texts: Sequence[str],
-            *,
-            context_prefix: str | None = None,
-            numeric_note: str | None = None,
-            nli_probs: NliProbabilities | None = None,
-        ) -> LlmJudgeDecision:
-            seen_claims.append(claim_text)
-            from veridiff import Verdict
-
-            return LlmJudgeDecision(
-                verdict=Verdict.UNSUPPORTED,
-                confidence=0.6,
-                rationale="Reviewed.",
-                model="spy",
-            )
 
     class _GrayNli:
         @property
@@ -208,4 +187,3 @@ def test_trace_nested_metadata_and_explicit_config_redact_pii(tmp_path: Path) ->
         rows = store.list_traces()
         assert rows[0].report is not None
         assert rows[0].report.config.redact_pii is True
-    assert seen_claims == []

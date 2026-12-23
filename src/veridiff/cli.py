@@ -1,4 +1,4 @@
-"""Command-line interface for VeriDiff (``verify``, ``eval run``, ``eval diff``)."""
+"""Command-line interface for VeriDiff (``verify``, ``eval run``, ``eval diff``, ``ui``)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import argparse
 import json
 import sqlite3
 import sys
+import threading
+import webbrowser
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -141,6 +143,28 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Output format (default: text).",
     )
     p_diff.add_argument("--output", type=Path, default=None, help="Optional output file path.")
+
+    # veridiff ui
+    p_ui = sub.add_parser("ui", help="Launch the local FastAPI Split-Pane Web UI.")
+    p_ui.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
+    p_ui.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765).")
+    p_ui.add_argument("--db", type=Path, default=None, help="Optional SQLite DB path.")
+    p_ui.add_argument(
+        "--offline",
+        action="store_true",
+        help="Require cached local models only (no network downloads).",
+    )
+    p_ui.add_argument(
+        "--strict-ram",
+        action="store_true",
+        help="Raise MemoryError if peak RSS exceeds max_ram_mb budget.",
+    )
+    p_ui.add_argument(
+        "--open",
+        dest="open_browser",
+        action="store_true",
+        help="Open the UI in the default browser after startup.",
+    )
 
     return parser
 
@@ -336,6 +360,34 @@ def _handle_eval_diff(args: argparse.Namespace) -> int:
     return 0 if diff.gate_passed else 1
 
 
+def _handle_ui(args: argparse.Namespace) -> int:
+    if not 1 <= args.port <= 65535:
+        sys.stderr.write(f"Error: --port must be between 1 and 65535, got {args.port}.\n")
+        return 2
+
+    import uvicorn
+
+    from veridiff.server import create_app
+
+    app = create_app(
+        db_path=args.db,
+        local_files_only=bool(args.offline),
+        strict_ram_guard=bool(args.strict_ram),
+    )
+    url_host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host
+    url = f"http://{url_host}:{args.port}"
+    sys.stdout.write(f"VeriDiff UI listening on {url}\n")
+    sys.stdout.flush()
+
+    if args.open_browser:
+        timer = threading.Timer(0.6, webbrowser.open, args=(url,))
+        timer.daemon = True
+        timer.start()
+
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -356,6 +408,8 @@ def main(
             return _handle_eval_run(args, _nli_scorer)
         if args.command == "eval" and args.eval_command == "diff":
             return _handle_eval_diff(args)
+        if args.command == "ui":
+            return _handle_ui(args)
     except (
         FileNotFoundError,
         KeyError,

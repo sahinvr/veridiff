@@ -171,3 +171,32 @@ def test_cli_console_entrypoint_help() -> None:
     assert proc.returncode == 0
     assert "veridiff" in proc.stdout
     assert "eval" in proc.stdout
+    assert "ui" in proc.stdout
+
+
+def test_cli_ui_validates_port_and_invokes_uvicorn(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    assert main(["ui", "--port", "0"]) == 2
+    assert main(["ui", "--port", "70000"]) == 2
+
+    captured: dict[str, object] = {}
+
+    def _fake_run(app: object, *, host: str, port: int, log_level: str) -> None:
+        captured["app"] = app
+        captured["host"] = host
+        captured["port"] = port
+        captured["log_level"] = log_level
+
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", _fake_run)
+    db = tmp_path / "ui.db"
+    code = main(["ui", "--host", "127.0.0.1", "--port", "8799", "--db", str(db), "--offline"])
+    assert code == 0
+    assert captured["host"] == "127.0.0.1"
+    assert captured["port"] == 8799
+    assert captured["log_level"] == "info"
+    assert "http://127.0.0.1:8799" in capsys.readouterr().out

@@ -72,16 +72,18 @@ from veridiff.schemas import (
     VerificationConfig,
     VerificationReport,
 )
+from veridiff.server import create_app
 from veridiff.store import (
     StoredEvalCase,
     StoredEvalRun,
+    StoredEvalRunSummary,
     TraceRecord,
     TraceStore,
     default_db_path,
 )
 from veridiff.trace import redact_report_pii, trace
 
-__version__ = "0.1.5"
+__version__ = "0.1.6"
 
 __all__ = [
     "RESERVED_TEST_SEEDS",
@@ -114,6 +116,7 @@ __all__ = [
     "SourceChunk",
     "StoredEvalCase",
     "StoredEvalRun",
+    "StoredEvalRunSummary",
     "TraceRecord",
     "TraceStore",
     "Verdict",
@@ -126,6 +129,7 @@ __all__ = [
     "check_numeric_consistency",
     "check_ram_budget",
     "compute_percentile",
+    "create_app",
     "decide_claim_verdict",
     "decompose_claims",
     "default_cache_dir",

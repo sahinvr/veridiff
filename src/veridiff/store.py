@@ -111,6 +111,24 @@ class StoredEvalCase:
 
 
 @dataclass(frozen=True, slots=True)
+class StoredEvalRunSummary:
+    """Lightweight summary of a tagged evaluation run without deserializing cases."""
+
+    run_tag: str
+    total_cases: int
+    mean_faithfulness: float
+    mean_contradiction_rate: float
+    mean_unsupported_rate: float
+    p50_latency_ms: float
+    p95_latency_ms: float
+    total_cost_usd: float
+    peak_ram_mb: float | None = None
+    dataset_name: str | None = None
+    metadata: Mapping[str, object] = field(default_factory=dict)
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+@dataclass(frozen=True, slots=True)
 class StoredEvalRun:
     """Aggregate tagged evaluation run persisted in SQLite."""
 
@@ -195,52 +213,63 @@ class TraceStore:
         last_id = cursor.lastrowid
         return int(last_id) if last_id is not None else 0
 
+    def _row_to_trace(self, row: sqlite3.Row) -> TraceRecord:
+        raw_sources = json.loads(row["sources_json"])
+        raw_meta = json.loads(row["metadata_json"])
+        raw_report = row["report_json"]
+        report = (
+            VerificationReport.model_validate_json(raw_report)
+            if isinstance(raw_report, str)
+            else None
+        )
+        return TraceRecord(
+            trace_id=int(row["trace_id"]),
+            func_name=str(row["func_name"]),
+            run_tag=str(row["run_tag"]) if row["run_tag"] is not None else None,
+            case_id=str(row["case_id"]) if row["case_id"] is not None else None,
+            input_query=str(row["input_query"]) if row["input_query"] is not None else None,
+            answer=str(row["answer"]),
+            sources=tuple(str(item) for item in raw_sources),
+            metadata=raw_meta if isinstance(raw_meta, dict) else {},
+            report=report,
+            latency_ms=float(row["latency_ms"]),
+            created_at=str(row["created_at"]),
+        )
+
+    def get_trace(self, trace_id: int) -> TraceRecord:
+        """Load a single stored trace by its primary key."""
+        row = self._conn.execute(
+            "SELECT * FROM traces WHERE trace_id = ?",
+            (trace_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"Trace '{trace_id}' not found in '{self._path}'.")
+        return self._row_to_trace(row)
+
     def list_traces(
         self,
         *,
         run_tag: str | None = None,
         limit: int = 100,
+        offset: int = 0,
     ) -> tuple[TraceRecord, ...]:
         """List stored traces ordered newest first."""
         if limit < 1:
             raise ValueError(f"limit must be >= 1, got {limit}.")
+        if offset < 0:
+            raise ValueError(f"offset must be >= 0, got {offset}.")
         if run_tag is not None:
             rows = self._conn.execute(
-                "SELECT * FROM traces WHERE run_tag = ? ORDER BY trace_id DESC LIMIT ?",
-                (run_tag, limit),
+                "SELECT * FROM traces WHERE run_tag = ? ORDER BY trace_id DESC LIMIT ? OFFSET ?",
+                (run_tag, limit, offset),
             ).fetchall()
         else:
             rows = self._conn.execute(
-                "SELECT * FROM traces ORDER BY trace_id DESC LIMIT ?",
-                (limit,),
+                "SELECT * FROM traces ORDER BY trace_id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
             ).fetchall()
 
-        records: list[TraceRecord] = []
-        for row in rows:
-            raw_sources = json.loads(row["sources_json"])
-            raw_meta = json.loads(row["metadata_json"])
-            raw_report = row["report_json"]
-            report = (
-                VerificationReport.model_validate_json(raw_report)
-                if isinstance(raw_report, str)
-                else None
-            )
-            records.append(
-                TraceRecord(
-                    trace_id=int(row["trace_id"]),
-                    func_name=str(row["func_name"]),
-                    run_tag=str(row["run_tag"]) if row["run_tag"] is not None else None,
-                    case_id=str(row["case_id"]) if row["case_id"] is not None else None,
-                    input_query=str(row["input_query"]) if row["input_query"] is not None else None,
-                    answer=str(row["answer"]),
-                    sources=tuple(str(item) for item in raw_sources),
-                    metadata=raw_meta if isinstance(raw_meta, dict) else {},
-                    report=report,
-                    latency_ms=float(row["latency_ms"]),
-                    created_at=str(row["created_at"]),
-                )
-            )
-        return tuple(records)
+        return tuple(self._row_to_trace(row) for row in rows)
 
     def save_eval_run(self, run: StoredEvalRun, *, overwrite: bool = False) -> None:
         """Persist a tagged evaluation run and all its cases atomically."""
@@ -364,6 +393,42 @@ class TraceStore:
             ),
             metadata=raw_meta if isinstance(raw_meta, dict) else {},
         )
+
+    def list_eval_run_summaries(self) -> tuple[StoredEvalRunSummary, ...]:
+        """List lightweight eval run summaries ordered newest first without loading cases."""
+        rows: Sequence[sqlite3.Row] = self._conn.execute(
+            """
+            SELECT run_tag, created_at, dataset_name, total_cases,
+                   mean_faithfulness, mean_contradiction_rate, mean_unsupported_rate,
+                   p50_latency_ms, p95_latency_ms, total_cost_usd, peak_ram_mb, metadata_json
+            FROM eval_runs
+            ORDER BY created_at DESC, run_tag ASC
+            """
+        ).fetchall()
+        summaries: list[StoredEvalRunSummary] = []
+        for row in rows:
+            raw_meta = json.loads(row["metadata_json"])
+            summaries.append(
+                StoredEvalRunSummary(
+                    run_tag=str(row["run_tag"]),
+                    created_at=str(row["created_at"]),
+                    dataset_name=(
+                        str(row["dataset_name"]) if row["dataset_name"] is not None else None
+                    ),
+                    total_cases=int(row["total_cases"]),
+                    mean_faithfulness=float(row["mean_faithfulness"]),
+                    mean_contradiction_rate=float(row["mean_contradiction_rate"]),
+                    mean_unsupported_rate=float(row["mean_unsupported_rate"]),
+                    p50_latency_ms=float(row["p50_latency_ms"]),
+                    p95_latency_ms=float(row["p95_latency_ms"]),
+                    total_cost_usd=float(row["total_cost_usd"]),
+                    peak_ram_mb=(
+                        float(row["peak_ram_mb"]) if row["peak_ram_mb"] is not None else None
+                    ),
+                    metadata=raw_meta if isinstance(raw_meta, dict) else {},
+                )
+            )
+        return tuple(summaries)
 
     def list_eval_runs(self) -> tuple[StoredEvalRun, ...]:
         """List all stored evaluation runs ordered newest first."""

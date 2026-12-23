@@ -76,6 +76,17 @@ def test_store_traces_roundtrip_and_filtering(tmp_path: Path) -> None:
         assert len(all_traces) == 2
         assert all_traces[0].answer == "Second answer."
 
+        paged_traces = store.list_traces(limit=1, offset=1)
+        assert len(paged_traces) == 1
+        assert paged_traces[0].trace_id == id1
+
+        fetched = store.get_trace(id1)
+        assert fetched.trace_id == id1
+        assert fetched.report == report
+
+        with pytest.raises(KeyError, match="not found"):
+            store.get_trace(999999)
+
         r1_traces = store.list_traces(run_tag="r1")
         assert len(r1_traces) == 1
         assert r1_traces[0].report == report
@@ -83,6 +94,8 @@ def test_store_traces_roundtrip_and_filtering(tmp_path: Path) -> None:
 
         with pytest.raises(ValueError, match="limit"):
             store.list_traces(limit=0)
+        with pytest.raises(ValueError, match="offset"):
+            store.list_traces(offset=-1)
 
 
 def test_store_eval_runs_crud_duplicate_and_overwrite(tmp_path: Path) -> None:
@@ -127,6 +140,20 @@ def test_store_eval_runs_crud_duplicate_and_overwrite(tmp_path: Path) -> None:
 
         store.save_eval_run(run, overwrite=True)
         assert len(store.list_eval_runs()) == 1
+
+        summaries = store.list_eval_run_summaries()
+        assert len(summaries) == 1
+        assert summaries[0].run_tag == "v1"
+        assert summaries[0].total_cases == 1
+        assert summaries[0].mean_faithfulness == pytest.approx(1.0)
+        assert summaries[0].dataset_name == "smoke.jsonl"
+
+        # Prove list_eval_run_summaries() never reads or deserializes eval_cases.report_json.
+        store._conn.execute(
+            "UPDATE eval_cases SET report_json = '{corrupt' WHERE run_tag = ?", ("v1",)
+        )
+        store._conn.commit()
+        assert store.list_eval_run_summaries()[0].run_tag == "v1"
 
         assert store.delete_eval_run("v1") is True
         assert store.delete_eval_run("v1") is False

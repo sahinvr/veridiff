@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <script src="/static/theme-init.js"></script>
+    <title>VeriDiff — Local hallucination verification &amp; eval diff</title>
+    <link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="topbar">
+      <div class="brand-group">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <h1 class="brand-title">VeriDiff</h1>
+        <span id="version-badge" class="meta-pill">v0.1.6</span>
+      </div>
+
+      <nav class="view-nav" aria-label="Primary views">
+        <button
+          id="nav-verify"
+          class="nav-tab is-active"
+          type="button"
+          aria-pressed="true"
+          data-view="verify"
+        >
+          Quick verify
+        </button>
+        <button
+          id="nav-diff"
+          class="nav-tab"
+          type="button"
+          aria-pressed="false"
+          data-view="diff"
+        >
+          Eval diff
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <span id="health-pill" class="health-pill" title="Local runtime memory and mode">
+          Local ready
+        </span>
+        <button
+          id="theme-toggle"
+          class="icon-button"
+          type="button"
+          aria-label="Toggle color theme"
+          title="Toggle light or dark theme"
+        >
+          <span id="theme-toggle-label">Theme</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden></div>
+
+    <main id="main-content" class="workspace">
+      <!-- QUICK VERIFY VIEW -->
+      <section id="view-verify" class="view-panel" aria-labelledby="verify-heading">
+        <h2 id="verify-heading" class="visually-hidden">Quick verify workspace</h2>
+
+        <div class="toolbar">
+          <div class="demo-bar" aria-label="One-click demo scenarios">
+            <span class="toolbar-label">Demos</span>
+            <div id="demo-buttons" class="demo-buttons"></div>
+          </div>
+
+          <div class="toolbar-actions">
+            <button id="toggle-composer" class="btn btn-secondary" type="button" aria-expanded="true" aria-controls="composer-panel">
+              Hide input
+            </button>
+            <button id="export-verify-json" class="btn btn-secondary" type="button" disabled>
+              Export JSON
+            </button>
+            <button id="export-verify-md" class="btn btn-secondary" type="button" disabled>
+              Export Markdown
+            </button>
+          </div>
+        </div>
+
+        <section id="composer-panel" class="composer" aria-label="Verification input">
+          <form id="verify-form" class="composer-grid">
+            <div class="field-group">
+              <div class="field-header">
+                <label for="source-input">Source document</label>
+                <div class="inline-controls">
+                  <label for="source-format" class="visually-hidden">Source format</label>
+                  <select id="source-format" class="compact-select">
+                    <option value="markdown">Markdown</option>
+                    <option value="text">Plain text</option>
+                    <option value="json">JSON chunks</option>
+                  </select>
+                  <label class="file-picker-label" for="file-upload">
+                    Attach file
+                    <input
+                      id="file-upload"
+                      class="visually-hidden"
+                      type="file"
+                      accept=".txt,.md,.markdown,.json,.pdf"
+                      multiple
+                    >
+                  </label>
+                </div>
+              </div>
+              <textarea
+                id="source-input"
+                rows="6"
+                placeholder="Paste reference documentation, policy text, or JSON chunks — or attach a .pdf, .md, .txt, or .json file."
+              ></textarea>
+              <div id="attached-files" class="attached-files" hidden></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-header">
+                <label for="answer-input">AI output to verify</label>
+                <span class="field-hint">Split deterministically into claims</span>
+              </div>
+              <textarea
+                id="answer-input"
+                rows="6"
+                placeholder="Paste the assistant response you want to check against the source."
+              ></textarea>
+            </div>
+
+            <div class="composer-footer">
+              <div class="option-row">
+                <label class="inline-option" for="language-select">
+                  <span>Model profile</span>
+                  <select id="language-select" class="compact-select">
+                    <option value="en">EN · DeBERTa-v3-small INT8</option>
+                    <option value="multilingual">Multilingual (TR) · mDeBERTa INT8</option>
+                  </select>
+                </label>
+
+                <label class="checkbox-option" for="redact-pii">
+                  <input id="redact-pii" type="checkbox">
+                  <span>Redact PII</span>
+                </label>
+              </div>
+
+              <button id="run-verify-btn" class="btn btn-primary" type="submit">
+                Verify answer
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section id="verify-summary" class="kpi-strip" aria-label="Verification metrics" hidden>
+          <div class="kpi-cell">
+            <span class="kpi-label">Faithfulness</span>
+            <span id="kpi-faithfulness" class="kpi-value mono">—</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">Contradictions</span>
+            <span id="kpi-contradiction" class="kpi-value mono">—</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">Unsupported</span>
+            <span id="kpi-unsupported" class="kpi-value mono">—</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">Latency</span>
+            <span id="kpi-latency" class="kpi-value mono">—</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">API cost</span>
+            <span id="kpi-cost" class="kpi-value mono">$0.0000</span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">Peak RSS</span>
+            <span id="kpi-ram" class="kpi-value mono">—</span>
+          </div>
+        </section>
+
+        <div class="split-pane" aria-label="Split-pane verification explorer">
+          <section class="pane" aria-labelledby="source-pane-heading">
+            <div class="pane-header">
+              <h3 id="source-pane-heading" class="pane-title">Source evidence</h3>
+              <span id="source-count" class="pane-meta mono">0 chunks</span>
+            </div>
+            <div id="source-pane-body" class="pane-body">
+              <p class="empty-state">
+                Select a demo scenario above or paste source text and run verification to inspect verbatim evidence spans.
+              </p>
+            </div>
+          </section>
+
+          <section class="pane" aria-labelledby="claims-pane-heading">
+            <div class="pane-header">
+              <h3 id="claims-pane-heading" class="pane-title">Extracted claims</h3>
+              <div class="filter-pills" role="group" aria-label="Filter claims by verdict">
+                <button class="filter-pill is-active" type="button" data-claim-filter="ALL">All</button>
+                <button class="filter-pill" type="button" data-claim-filter="SUPPORTED">Supported</button>
+                <button class="filter-pill" type="button" data-claim-filter="UNSUPPORTED">Unsupported</button>
+                <button class="filter-pill" type="button" data-claim-filter="CONTRADICTED">Contradicted</button>
+              </div>
+            </div>
+            <div id="claims-pane-body" class="pane-body">
+              <p class="empty-state">
+                Verified claims appear here with verdict colors. Use <kbd>j</kbd> and <kbd>k</kbd> to step through claims and highlight source passages.
+              </p>
+            </div>
+          </section>
+        </div>
+
+        <section id="decision-card" class="decision-card" aria-labelledby="decision-heading">
+          <div class="decision-header">
+            <div>
+              <h3 id="decision-heading" class="pane-title">Decision card</h3>
+              <p id="decision-claim-preview" class="decision-subtitle">
+                Select a claim to inspect its Layer 1, Layer 2, and Layer 3 signals.
+              </p>
+            </div>
+            <span id="decision-verdict-badge" class="verdict-badge" hidden></span>
+          </div>
+
+          <div class="decision-grid">
+            <div class="decision-col">
+              <h4 class="layer-title">Layer 1 · Numeric &amp; date</h4>
+              <div id="decision-layer1" class="layer-body">
+                <p class="muted">No claim selected.</p>
+              </div>
+            </div>
+
+            <div class="decision-col">
+              <h4 class="layer-title">Layer 2 · Local ONNX NLI</h4>
+              <div id="decision-layer2" class="layer-body">
+                <p class="muted">No claim selected.</p>
+              </div>
+            </div>
+
+            <div class="decision-col">
+              <h4 class="layer-title">Layer 3 · LLM judge</h4>
+              <div id="decision-layer3" class="layer-body">
+                <p class="muted">Disabled by default. Zero bytes leave this machine.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <!-- EVAL DIFF VIEW -->
+      <section id="view-diff" class="view-panel" aria-labelledby="diff-heading" hidden>
+        <h2 id="diff-heading" class="visually-hidden">Evaluation regression diff</h2>
+
+        <div class="toolbar">
+          <div class="diff-controls">
+            <label class="inline-option" for="baseline-select">
+              <span>Baseline</span>
+              <select id="baseline-select" class="compact-select"></select>
+            </label>
+            <label class="inline-option" for="candidate-select">
+              <span>Candidate</span>
+              <select id="candidate-select" class="compact-select"></select>
+            </label>
+            <button id="compare-runs-btn" class="btn btn-primary" type="button">
+              Compare runs
+            </button>
+            <button id="load-demo-diff-btn" class="btn btn-secondary" type="button">
+              Load demo diff
+            </button>
+          </div>
+
+          <div class="toolbar-actions">
+            <button id="export-diff-json" class="btn btn-secondary" type="button" disabled>
+              Export JSON
+            </button>
+            <button id="export-diff-md" class="btn btn-secondary" type="button" disabled>
+              Export Markdown
+            </button>
+          </div>
+        </div>
+
+        <div id="diff-gate-banner" class="gate-banner" hidden></div>
+
+        <section id="diff-summary" class="kpi-strip kpi-strip-4" aria-label="Eval diff deltas" hidden>
+          <div class="kpi-cell">
+            <span class="kpi-label">Faithfulness</span>
+            <span id="diff-kpi-faith" class="kpi-value mono">—</span>
+            <span id="diff-delta-faith" class="kpi-delta mono"></span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">Contradiction rate</span>
+            <span id="diff-kpi-con" class="kpi-value mono">—</span>
+            <span id="diff-delta-con" class="kpi-delta mono"></span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">p50 latency</span>
+            <span id="diff-kpi-lat" class="kpi-value mono">—</span>
+            <span id="diff-delta-lat" class="kpi-delta mono"></span>
+          </div>
+          <div class="kpi-cell">
+            <span class="kpi-label">Total cost</span>
+            <span id="diff-kpi-cost" class="kpi-value mono">—</span>
+            <span id="diff-delta-cost" class="kpi-delta mono"></span>
+          </div>
+        </section>
+
+        <section class="diff-table-section" aria-labelledby="diff-table-heading">
+          <div class="pane-header">
+            <h3 id="diff-table-heading" class="pane-title">Case transitions</h3>
+            <div class="filter-pills" role="group" aria-label="Filter diff cases">
+              <button class="filter-pill is-active" type="button" data-diff-filter="ALL">All</button>
+              <button class="filter-pill" type="button" data-diff-filter="regression">Regressions</button>
+              <button class="filter-pill" type="button" data-diff-filter="improvement">Improvements</button>
+              <button class="filter-pill" type="button" data-diff-filter="unchanged">Unchanged</button>
+            </div>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="diff-table-heading" class="table-wrapper">
+            <table class="data-table">
+              <caption class="visually-hidden">Baseline versus candidate case verification transitions</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Case</th>
+                  <th scope="col">Change</th>
+                  <th scope="col">Baseline</th>
+                  <th scope="col">Candidate</th>
+                  <th scope="col" class="num-col">Faithfulness</th>
+                  <th scope="col" class="num-col">Latency</th>
+                </tr>
+              </thead>
+              <tbody id="diff-table-body">
+                <tr>
+                  <td colspan="6" class="empty-cell">
+                    Select two stored runs and choose Compare runs, or load the illustrative demo diff.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="diff-case-detail" class="decision-card" aria-labelledby="diff-detail-heading" hidden>
+          <div class="decision-header">
+            <div>
+              <h3 id="diff-detail-heading" class="pane-title">Side-by-side comparison</h3>
+              <p id="diff-detail-subtitle" class="decision-subtitle"></p>
+            </div>
+            <span id="diff-detail-status" class="verdict-badge"></span>
+          </div>
+          <div class="compare-grid">
+            <div class="compare-col">
+              <h4 id="diff-base-title" class="layer-title">Baseline</h4>
+              <div id="diff-base-claims" class="compare-claims"></div>
+            </div>
+            <div class="compare-col">
+              <h4 id="diff-cand-title" class="layer-title">Candidate</h4>
+              <div id="diff-cand-claims" class="compare-claims"></div>
+            </div>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Keyboard: <kbd>j</kbd> next claim · <kbd>k</kbd> previous claim</span>
+      <span>100% local execution · Zero telemetry · Layer 3 off by default</span>
+    </footer>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
