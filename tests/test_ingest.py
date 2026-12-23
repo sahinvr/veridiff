@@ -295,3 +295,11 @@ def test_ingest_hardening_guards_and_nested_fence(tmp_path: Path) -> None:
     sections = [c.section for c in chunks]
     assert "Not a heading comment" not in " ".join(s or "" for s in sections)
     assert "Outer > After" in sections
+
+
+def test_ingest_markdown_skips_heading_only_wrapper_stubs() -> None:
+    md = "# Doc\n\n## Child\nBody text describing returns within 14 days.\n"
+    chunks = ingest_markdown(md, source_id="doc.md")
+    assert len(chunks) == 1
+    assert chunks[0].section == "Doc > Child"
+    assert "Body text" in chunks[0].text

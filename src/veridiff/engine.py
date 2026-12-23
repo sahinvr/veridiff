@@ -17,7 +17,7 @@ from veridiff.layers.llm_judge import (
     LlmJudgeProtocol,
     redact_pii_text,
 )
-from veridiff.layers.nli_onnx import OnnxNliScorer, get_peak_rss_mb
+from veridiff.layers.nli_onnx import OnnxNliScorer, _needs_context, get_peak_rss_mb
 from veridiff.layers.numeric import check_numeric_consistency
 from veridiff.retrieve import BM25Retriever
 from veridiff.schemas import (
@@ -32,6 +32,8 @@ from veridiff.schemas import (
     VerificationConfig,
     VerificationReport,
 )
+
+DEFAULT_BM25_REL_FLOOR = 0.35
 
 
 class NliScorerProtocol(Protocol):
@@ -261,11 +263,17 @@ class VerificationEngine:
 
         for claim in claims:
             claim_start = time.perf_counter()
+            ret_ctx = (
+                claim.context_prefix if (include_context and _needs_context(claim.text)) else None
+            )
             spans = retriever.retrieve(
                 claim.text,
                 top_k=self._config.top_k,
-                context_prefix=claim.context_prefix if include_context else None,
+                context_prefix=ret_ctx,
             )
+            if spans and spans[0].retrieval_score > 0.0:
+                min_score = spans[0].retrieval_score * DEFAULT_BM25_REL_FLOOR
+                spans = tuple(s for s in spans if s.retrieval_score >= min_score) or (spans[0],)
             numeric_signal = check_numeric_consistency(claim.text, spans)
 
             span_probs: tuple[NliProbabilities, ...] = ()

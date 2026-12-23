@@ -312,3 +312,52 @@ def test_disabled_llm_ignores_llm_config_without_api_key(
     ) as engine:
         report = engine.verify("   ", "Some source text.")
     assert report.estimated_cost_usd == 0.0
+
+
+def test_selective_bm25_context_and_relative_floor_block_distractor_veto() -> None:
+    # Claim 1 matches chunk 0 strongly (many tokens); chunk 1 shares only weak token "a".
+    # Claim 2 is self-contained (no pronoun), so Claim 1's context_prefix must NOT pull chunk 0.
+    source = (
+        "VeriDiff executes locally on CPU using quantized INT8 ONNX models under a 500 MB "
+        "peak RSS RAM target.\n\n"
+        "Traces and tagged evaluation runs persist in a WAL-mode SQLite database with "
+        "owner-only file permissions."
+    )
+    answer = (
+        "VeriDiff executes locally on CPU using quantized INT8 ONNX models under a 500 MB "
+        "peak RSS RAM target. "
+        "Traces and tagged evaluation runs persist in a WAL-mode SQLite database with "
+        "owner-only file permissions."
+    )
+
+    class _PerSpanStubNli:
+        @property
+        def model_id(self) -> str:
+            return "per-span-stub"
+
+        def score_claim_spans(
+            self,
+            claim_text: str,
+            evidence_spans: Sequence[EvidenceSpan] | Sequence[str],
+            *,
+            context_prefix: str | None = None,
+            use_context: bool | None = None,
+        ) -> tuple[NliProbabilities, ...]:
+            out: list[NliProbabilities] = []
+            for sp in evidence_spans:
+                text = sp.text if isinstance(sp, EvidenceSpan) else sp
+                if ("ONNX" in claim_text and "ONNX" in text) or (
+                    "SQLite" in claim_text and "SQLite" in text
+                ):
+                    out.append(NliProbabilities(entailment=0.98, neutral=0.01, contradiction=0.01))
+                else:
+                    # Would falsely veto if distractor survived the relative BM25 floor.
+                    out.append(NliProbabilities(entailment=0.0, neutral=0.0, contradiction=1.0))
+            return tuple(out)
+
+    report = verify(answer, source, nli_scorer=_PerSpanStubNli())
+    assert len(report.claims) == 2
+    assert report.claims[0].verdict is Verdict.SUPPORTED
+    assert report.claims[1].verdict is Verdict.SUPPORTED
+    assert len(report.claims[0].evidence_spans) == 1
+    assert len(report.claims[1].evidence_spans) == 1

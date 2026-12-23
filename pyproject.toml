@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "veridiff"
-version = "0.1.6"
+version = "0.1.7"
 description = "Local-first hybrid hallucination verification and regression eval diff engine."
 readme = "README.md"
 license = { text = "MIT" }
@@ -43,6 +43,9 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
 ]
+bench = [
+    "pyarrow>=16.0",
+]
 
 [project.scripts]
 veridiff = "veridiff.cli:main"
@@ -53,7 +56,7 @@ packages = ["src/veridiff"]
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-src = ["src", "tests"]
+src = ["src", "tests", "benchmarks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
@@ -67,9 +70,10 @@ warn_return_any = true
 disallow_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["onnxruntime.*", "tokenizers.*"]
+module = ["onnxruntime.*", "tokenizers.*", "pyarrow.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-q --strict-markers"

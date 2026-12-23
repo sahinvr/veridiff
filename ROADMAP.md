@@ -4,9 +4,9 @@ VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: e
 
 ## Active Status
 
-- **Current version:** `v0.1.6`
-- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`
-- **Next:** `v0.1.7` (Scientific benchmark, `dev`-only calibration, 5-way ablation & public release — optional skill check before start)
+- **Current version:** `v0.1.7`
+- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7`
+- **Next:** `v0.2.0` (Post-`v0.1` audit & hardening backlog — begins after `v0.1.7` tag & public release)
 - **Target completion for `v0.1` cycle:** `v0.1.7` (public GitHub release)
 
 ---
@@ -21,8 +21,8 @@ VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: e
 | **`v0.1.3`** | Phase 3 | Layer 2 Local ONNX NLI | `layers/nli_onnx.py` (INT8 `DeBERTa-v3-small` EN + `mDeBERTa-v3-base` TR), local cache, `<500 MB` RSS RAM guard | `eval-code-auditor` | Done | 88 tests, 93.22% cov (`nli_onnx.py` 91%); EN INT8 `peak_rss=434.1 MB` (`strict_ram_guard=True`), `7.4 ms/pair`, deterministic `batch_size=1`, `PASS` |
 | **`v0.1.4`** | Phase 4 | Decision Engine, Layer 3 & SDK | `engine.py`, optional `layers/llm_judge.py` (OFF by default), calibrated `tau_low`/`tau_high` gate, `verify()` SDK | `eval-code-auditor` | Done | 104 tests, 93.73% cov (`llm_judge.py` 95%, `engine.py` 93%); live `verify()` `411.9 ms`, `peak_rss=443.1 MB`, `$0.0000`; `PASS` (after P1 `numeric_note` PII fix) |
 | **`v0.1.5`** | Phase 5 | Local SQLite `@trace`, PII & CLI | `store.py` (`.veridiff/traces.db`), `trace.py` (`--redact-pii`), `eval.py`, `cli.py` (`verify`, `eval run`, `eval diff`, CI exit-code gate) | `eval-code-auditor` | Done | 118 tests, 92.76% cov (`store.py` 96%, `eval.py` 90%, `cli.py` 89%, `trace.py` 86%); live CLI `eval diff` exit code `1`, `peak_rss=429.3–457.8 MB`; `PASS` |
-| **`v0.1.6`** | Phase 6 | FastAPI & Split-Pane Web UI/UX | `server.py` + `static/` (`veridiff ui`, Scroll-to-Evidence, Decision Card, 3 demos, visual `Eval Diff`, Dark/Light, `j`/`k`, JSON/MD export) | `eval-code-auditor` | Done | 126 tests, 92.28% cov (`server.py` 87%, `store.py` 97%, `cli.py` 89%); live browser verified (`Peak RSS=434–456 MB`, 0 JS/CSP/network errors); `PASS` (after P1 `NaN` `allow_inf_nan=False` fix) |
-| **`v0.1.7`** | Phase 7 | Scientific Benchmark & Release | `RAGTruth` / `HaluEval` / 25–30 TR field benchmark, `dev`-only calibration, held-out 5-way ablation, failure taxonomy, public release & `v0.1.7` tag | `eval-code-auditor` | Next | — |
+| **`v0.1.6`** | Phase 6 | FastAPI & Split-Pane Web UI/UX | `server.py` + `static/` (`veridiff ui`, Scroll-to-Evidence, Decision Card, 3 demos, visual `Eval Diff`, Dark/Light, `j`/`k`, JSON/MD export) | `eval-code-auditor` | Done | `82a6234` — 126 tests, 92.28% cov; live browser verified (`Peak RSS=434–456 MB`, 0 JS/CSP/network errors); CI `✓`; `PASS` |
+| **`v0.1.7`** | Phase 7 | Scientific Benchmark & Release | `RAGTruth` / `HaluEval` / 28-case TR field benchmark, `dev`-only calibration, held-out 5-way ablation, failure taxonomy, `dev`-validated `ingest`/`engine` refinements | `eval-code-auditor` | Done | 133 tests, 92.31% cov, `mypy --strict` across 37 files; `RAGTruth test` `local_hybrid` Resp MF1 `0.643` / AUROC `0.674`; `HaluEval` MF1 `0.729` / AUROC `0.739`; EN standalone RSS `454.1 MB` (`<500 MB`); `PASS WITH NOTES` |
 
 ---
 
@@ -45,14 +45,16 @@ Every `v0.1.N` release follows the exact same strict exit gate:
 
 ---
 
-## Live Findings Queued for `v0.1.7` (`dev`-Split Calibration & Ablation)
+## `v0.1.7` `dev` Calibration Outcomes (Resolved)
 
-During live `v0.1.6` browser smoke testing against `Xenova/nli-deberta-v3-small` INT8, four concrete retrieval/NLI sensitivities were observed and intentionally deferred (no ad-hoc tuning before `v0.1.7` `dev` split):
+Of the four live `v0.1.6` observations evaluated strictly on `RAGTruth dev` (`seed=101`, 120 responses / 847 claims):
 
-1. **Heading-only Markdown stubs:** `ingest_markdown` emits `# Title` chunks with no body text, which can draw spurious high-contradiction NLI scores (`con=0.927` at `bm25=0.38`).
-2. **Unconditional `context_prefix` in BM25:** `engine.py` injects `context_prefix` into BM25 retrieval even when `_needs_context(claim)` is `False`, pulling neighboring unrelated chunks into `evidence_spans`.
-3. **No BM25 relevance floor before `_has_conflicting_spans`:** Single-token overlap (e.g., `"a"`, homonym `"runs"`) lets low-relevance distractors (`bm25=0.19`) trigger `con=0.9999` and veto `ent=0.9902` on the true match (`bm25=13.94`).
-4. **SNLI/MNLI 3-sentence premise dilution:** Verbatim sentences scoring `ent=0.996` alone dropped to `ent=0.0003, neu=0.998` inside a 3-sentence chunk, motivating sentence-level premise scoring comparison on `dev`.
+1. **Heading-only Markdown stubs (`ingest.py`):** Fixed — skips empty heading-only wrapper chunks when child sections follow while preserving full breadcrumbs.
+2. **Unconditional `context_prefix` in BM25 (`engine.py`):** Fixed — `selective_bm25_context=True` lifted Claim AUROC `0.635 → 0.646` and Response AUROC `0.615 → 0.631`.
+3. **BM25 relevance floor before `_has_conflicting_spans` (`engine.py`):** Fixed — `DEFAULT_BM25_REL_FLOOR = 0.35` lifted Claim Macro-F1 `0.351 → 0.372`, Claim AUROC `0.646 → 0.652`, Response AUROC `0.631 → 0.636`, and cut p50 latency by **22%** (`787.5 → 611.0 ms`).
+4. **SNLI 3-sentence premise dilution (`sentence_window=True`):** Rejected on `dev` — degraded Claim AUROC `0.652 → 0.632` and Response Macro-F1 `0.400 → 0.323`; not shipped.
+
+Full held-out results and failure taxonomy are published in [benchmarks/results/v0.1.7_benchmark_report.md](benchmarks/results/v0.1.7_benchmark_report.md).
 
 ---
 

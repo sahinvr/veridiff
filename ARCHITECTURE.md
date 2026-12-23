@@ -76,4 +76,4 @@ All contracts use immutable, strict Pydantic v2 models (`extra="forbid"`, `froze
 | **`v0.1.4`** | 3-layer decision engine, optional Layer 3 LLM judge, `verify()` SDK | Done | `eval-code-auditor` (`PASS`) |
 | **`v0.1.5`** | Local SQLite `.veridiff/traces.db`, `@trace`, `--redact-pii`, CLI `eval diff` | Done | `eval-code-auditor` (`PASS`) |
 | **`v0.1.6`** | FastAPI + embedded Split-Pane Web UI/UX (`veridiff ui`) | Done | `eval-code-auditor` (`PASS`) |
-| **`v0.1.7`** | RAGTruth / HaluEval / TR benchmark, 5-way ablation, failure analysis, public release | Next | `eval-code-auditor` |
+| **`v0.1.7`** | RAGTruth / HaluEval / TR benchmark, 5-way ablation, failure analysis, public release | Done | `eval-code-auditor` |

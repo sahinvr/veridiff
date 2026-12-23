@@ -309,7 +309,15 @@ def ingest_markdown(
 
     chunks: list[SourceChunk] = []
     next_idx = 0
-    for sec_start, sec_end, sec_label in sections:
+    for idx, (sec_start, sec_end, sec_label) in enumerate(sections):
+        if idx < len(sections) - 1:
+            non_empty_lines = [
+                line.strip() for line in text[sec_start:sec_end].splitlines() if line.strip()
+            ]
+            if len(non_empty_lines) == 1 and _ATX_HEADING_RE.match(non_empty_lines[0]) is not None:
+                # Skip heading-only wrapper stubs when child sections follow; breadcrumbs remain.
+                continue
+
         sec_chunks, next_idx = _chunk_region(
             text,
             sec_start,
