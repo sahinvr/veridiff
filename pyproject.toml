@@ -21,6 +21,7 @@ classifiers = [
 ]
 dependencies = [
     "pydantic>=2.7,<3.0",
+    "pypdf>=5.0,<7.0",
 ]
 
 [project.optional-dependencies]
@@ -41,6 +42,7 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+allowed-confusables = ["ı", "İ"]
 
 [tool.mypy]
 python_version = "3.11"

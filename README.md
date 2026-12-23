@@ -8,7 +8,7 @@
 
 **Local-first, zero-Docker, 3-layer hybrid hallucination verification and regression `eval diff` engine.**
 
-> Status: **v0.1.0-dev** — Phase 0 (repo scaffold, strict Pydantic v2 contracts, architecture docs, and CI) is complete.
+> Status: **v0.1.0-dev** — Phase 0 (repo scaffold, strict Pydantic v2 contracts, architecture docs, CI) and Phase 1 (ingestion, deterministic claim decomposition, BM25 retrieval) are complete.
 
 ---
 
@@ -49,7 +49,7 @@ pytest -v
 | Phase | Milestone | Status |
 | :--- | :--- | :--- |
 | **Phase 0** | Repo scaffold, strict schemas, leakage guards, architecture docs, CI | Completed |
-| **Phase 1** | Input ingestion (text/MD/JSON/PDF), claim splitter, BM25 retriever | Planned |
+| **Phase 1** | Input ingestion (text/MD/JSON/PDF), claim splitter, BM25 retriever | Completed |
 | **Phase 2** | Layer 1 EN/TR numeric, date, and unit normalizer | Planned |
 | **Phase 3** | Layer 2 quantized ONNX NLI (EN + multilingual/TR) & RAM guard | Planned |
 | **Phase 4** | 3-layer decision engine, optional Layer 3 LLM judge, `verify()` SDK | Planned |

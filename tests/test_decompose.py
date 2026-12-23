@@ -1,0 +1,116 @@
+"""Offline tests for deterministic claim decomposition and context windows."""
+
+from __future__ import annotations
+
+import pytest
+
+from veridiff import decompose_claims
+
+
+def test_decompose_en_multi_sentence_offsets_and_context() -> None:
+    text = (
+        "Acme Corp launched Product X in 2025. "
+        "It reduces latency by 40%. "
+        "Enterprise support runs 24/7."
+    )
+    claims = decompose_claims(text)
+    assert len(claims) == 3
+    assert [c.claim_id for c in claims] == ["c1", "c2", "c3"]
+    assert [c.sentence_index for c in claims] == [0, 1, 2]
+    assert claims[0].context_prefix is None
+    assert claims[1].context_prefix == claims[0].text
+    assert claims[2].context_prefix == claims[1].text
+    for claim in claims:
+        assert text[claim.start_char : claim.end_char] == claim.text
+
+
+def test_decompose_turkish_sentences_and_abbreviations() -> None:
+    text = (
+        "Doç. Dr. Kaya 14.03.2026 tarihinde İstanbul ofisini açtı. "
+        "Şirket 1.250.000 TL yatırım aldı vb. süreçler tamamlandı. "
+        "Bu yatırım 3. çeyrekte büyüme sağladı. Çıktı oranı 1.5 kat arttı."
+    )
+    claims = decompose_claims(text)
+    assert len(claims) == 4
+    assert claims[0].text.startswith("Doç. Dr. Kaya 14.03.2026")
+    assert "1.250.000 TL" in claims[1].text
+    assert "vb. süreçler" in claims[1].text
+    assert "3. çeyrekte" in claims[2].text
+    assert "1.5 kat" in claims[3].text
+    for claim in claims:
+        assert text[claim.start_char : claim.end_char] == claim.text
+
+
+def test_decompose_protects_en_abbreviations_urls_and_emails() -> None:
+    text = (
+        "Dr. Smith works at Acme Inc. and reads e.g. Nature reports. "
+        "Docs are at https://example.com/v1.2.0 or via info@acme.com. "
+        "Version 2.0 ships next quarter."
+    )
+    claims = decompose_claims(text)
+    assert len(claims) == 3
+    assert "Dr. Smith" in claims[0].text
+    assert "e.g. Nature reports." in claims[0].text
+    assert "https://example.com/v1.2.0" in claims[1].text
+    assert "info@acme.com." in claims[1].text
+    assert claims[2].text == "Version 2.0 ships next quarter."
+    for claim in claims:
+        assert text[claim.start_char : claim.end_char] == claim.text
+
+
+def test_decompose_bullets_and_numbered_lists() -> None:
+    text = (
+        "Key highlights:\n"
+        "- Returns are valid for 14 days.\n"
+        "* Shipping is free above 500 TL.\n"
+        "1. Warranty covers hardware defects.\n"
+        "2) Support responds within 24 hours."
+    )
+    claims = decompose_claims(text)
+    assert len(claims) == 5
+    assert claims[0].text == "Key highlights:"
+    assert claims[1].text == "Returns are valid for 14 days."
+    assert claims[2].text == "Shipping is free above 500 TL."
+    assert claims[3].text == "Warranty covers hardware defects."
+    assert claims[4].text == "Support responds within 24 hours."
+    for claim in claims:
+        assert text[claim.start_char : claim.end_char] == claim.text
+
+
+def test_decompose_conservative_clause_splitting() -> None:
+    text = (
+        "Revenue grew by 20% last year, whereas operating costs fell by 5%; "
+        "margins reached a record high. "
+        "Colors available are red, blue, and green. "
+        'The memo said "Wait, but check logs later" before launch.'
+    )
+    claims = decompose_claims(text, split_clauses=True)
+    # First sentence splits into 3 clauses; short color list and quoted phrase stay intact.
+    assert len(claims) == 5
+    assert claims[0].context_prefix is None
+    assert claims[1].context_prefix == claims[0].text
+    assert claims[2].context_prefix == claims[0].text
+    assert claims[0].sentence_index == claims[1].sentence_index == claims[2].sentence_index == 0
+    assert claims[3].text == "Colors available are red, blue, and green."
+    assert claims[3].context_prefix == (
+        "Revenue grew by 20% last year, whereas operating costs fell by 5%; "
+        "margins reached a record high."
+    )
+    assert claims[4].text == 'The memo said "Wait, but check logs later" before launch.'
+    for claim in claims:
+        assert text[claim.start_char : claim.end_char] == claim.text
+
+    unsplit = decompose_claims(text, split_clauses=False, include_context=False)
+    assert len(unsplit) == 3
+    assert all(c.context_prefix is None for c in unsplit)
+
+
+def test_decompose_empty_and_min_chars() -> None:
+    assert decompose_claims("") == ()
+    assert decompose_claims("   \n  ") == ()
+    kept = decompose_claims("OK. That works properly.", min_claim_chars=5)
+    assert len(kept) == 1
+    assert kept[0].text == "That works properly."
+
+    with pytest.raises(ValueError, match="min_claim_chars"):
+        decompose_claims("Hello world.", min_claim_chars=0)

@@ -78,6 +78,47 @@ class NliProbabilities(_StrictModel):
         return self
 
 
+class SourceChunk(_StrictModel):
+    """Normalized source text chunk with exact character provenance."""
+
+    source_id: str = Field(min_length=1)
+    chunk_id: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+    start_char: int = Field(ge=0)
+    end_char: int = Field(ge=0)
+    page_num: int | None = Field(default=None, ge=1)
+    section: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_char_bounds(self) -> SourceChunk:
+        if self.end_char < self.start_char:
+            raise ValueError(
+                f"end_char ({self.end_char}) must be greater than or equal to "
+                f"start_char ({self.start_char})."
+            )
+        return self
+
+
+class ExtractedClaim(_StrictModel):
+    """Deterministically extracted claim with optional previous-sentence context."""
+
+    claim_id: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+    context_prefix: str | None = None
+    start_char: int = Field(ge=0)
+    end_char: int = Field(ge=0)
+    sentence_index: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _validate_char_bounds(self) -> ExtractedClaim:
+        if self.end_char < self.start_char:
+            raise ValueError(
+                f"end_char ({self.end_char}) must be greater than or equal to "
+                f"start_char ({self.start_char})."
+            )
+        return self
+
+
 class EvidenceSpan(_StrictModel):
     """Exact source span retrieved as evidence for a claim."""
 

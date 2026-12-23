@@ -68,7 +68,7 @@ All contracts use immutable, strict Pydantic v2 models (`extra="forbid"`, `froze
 | Phase | Scope | Status | Audit Gate |
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | Repo scaffold, strict schemas, constants, architecture docs, CI | Done | — |
-| **Phase 1** | Input ingestion (text/MD/JSON/PDF), deterministic claim splitter, BM25 retriever | Pending | — |
+| **Phase 1** | Input ingestion (text/MD/JSON/PDF), deterministic claim splitter, BM25 retriever | Done | — |
 | **Phase 2** | Layer 1 EN/TR numeric/date/unit normalizer & risk signal | Pending | `eval-code-auditor` |
 | **Phase 3** | Layer 2 quantized ONNX NLI (EN + TR) + cache + `<500 MB` RAM check | Pending | — |
 | **Phase 4** | 3-layer decision engine, optional Layer 3 LLM judge, `verify()` SDK | Pending | `eval-code-auditor` |
