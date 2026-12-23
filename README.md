@@ -24,7 +24,7 @@ Evaluating RAG and agent outputs locally usually forces you to choose between he
 - **Zero-Docker SQLite & regression CI gate:** Thin `@trace` capture to `.veridiff/traces.db` and `eval diff` reporting faithfulness, contradiction rate, latency, cost, and `PASS -> FAIL` regressions.
 - **Scientific evaluation protocol:** Programmatically guarded `dev`/`held-out test` split isolation (`RESERVED_TEST_SEEDS`), 5-way ablation matrix on `RAGTruth` / `HaluEval` plus a separate Turkish field test set, and explicit failure taxonomy.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for full technical contracts and the 3-layer pipeline diagram.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for full technical contracts and the 3-layer pipeline diagram, and [ROADMAP.md](ROADMAP.md) for live `v0.1.0` milestone tracking and the queued `v0.2.0` backlog.
 
 ---
 
@@ -44,18 +44,20 @@ pytest -v
 
 ---
 
-## 8-Phase Roadmap
+## `v0.1.0` Sequential Roadmap
 
-| Phase | Milestone | Status |
+> Live commit hashes, coverage, audit gates, and the queued `v0.2.0` backlog are tracked in [ROADMAP.md](ROADMAP.md). Development advances strictly in order (`M0` → `M7`); `v0.2.0` begins only after `v0.1.0` is tagged.
+
+| Milestone | Scope | Status |
 | :--- | :--- | :--- |
-| **Phase 0** | Repo scaffold, strict schemas, leakage guards, architecture docs, CI | Completed |
-| **Phase 1** | Input ingestion (text/MD/JSON/PDF), claim splitter, BM25 retriever | Completed |
-| **Phase 2** | Layer 1 EN/TR numeric, date, and unit normalizer | Planned |
-| **Phase 3** | Layer 2 quantized ONNX NLI (EN + multilingual/TR) & RAM guard | Planned |
-| **Phase 4** | 3-layer decision engine, optional Layer 3 LLM judge, `verify()` SDK | Planned |
-| **Phase 5** | Local SQLite `@trace`, `--redact-pii`, CLI `eval diff` & CI exit gate | Planned |
-| **Phase 6** | FastAPI + embedded Split-Pane Web UI/UX | Planned |
-| **Phase 7** | `RAGTruth` / `HaluEval` / TR benchmark, 5-way ablation, failure taxonomy | Planned |
+| **`v0.1 / M0`** *(Phase 0)* | Repo scaffold, strict schemas, leakage guards, architecture docs, CI | Completed |
+| **`v0.1 / M1`** *(Phase 1)* | Input ingestion (text/MD/JSON/PDF), claim splitter, BM25 retriever | Completed |
+| **`v0.1 / M2`** *(Phase 2)* | Layer 1 EN/TR numeric, date, and unit normalizer | **Next** |
+| **`v0.1 / M3`** *(Phase 3)* | Layer 2 quantized ONNX NLI (EN + multilingual/TR) & RAM guard | Planned |
+| **`v0.1 / M4`** *(Phase 4)* | 3-layer decision engine, optional Layer 3 LLM judge, `verify()` SDK | Planned |
+| **`v0.1 / M5`** *(Phase 5)* | Local SQLite `@trace`, `--redact-pii`, CLI `eval diff` & CI exit gate | Planned |
+| **`v0.1 / M6`** *(Phase 6)* | FastAPI + embedded Split-Pane Web UI/UX | Planned |
+| **`v0.1 / M7`** *(Phase 7)* | `RAGTruth` / `HaluEval` / TR benchmark, 5-way ablation, failure taxonomy, `v0.1.0` tag | Planned |
 
 ---
 

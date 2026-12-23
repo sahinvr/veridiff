@@ -63,15 +63,17 @@ All contracts use immutable, strict Pydantic v2 models (`extra="forbid"`, `froze
    - *(Reference)* LLM-as-a-Judge only (Pareto cost vs accuracy baseline)
 5. **Honest Failure Taxonomy & CI Discipline:** Errors are categorized (multi-hop reasoning, pronoun/context loss, Turkish NLI limits, numeric rounding/unit ambiguity). Every phase gate requires passing `ruff`, `mypy --strict`, and deterministic offline `pytest`.
 
-## 8 Atomic Phases
+## `v0.1.0` Sequential Milestones (`M0` → `M7`)
 
-| Phase | Scope | Status | Audit Gate |
+> Live commit hashes, test/coverage proof, and the queued `v0.2.0` backlog (starting after the `v0.1.0` tag) are tracked in [ROADMAP.md](ROADMAP.md).
+
+| Milestone | Scope | Status | Audit Gate |
 | :--- | :--- | :--- | :--- |
-| **Phase 0** | Repo scaffold, strict schemas, constants, architecture docs, CI | Done | — |
-| **Phase 1** | Input ingestion (text/MD/JSON/PDF), deterministic claim splitter, BM25 retriever | Done | — |
-| **Phase 2** | Layer 1 EN/TR numeric/date/unit normalizer & risk signal | Pending | `eval-code-auditor` |
-| **Phase 3** | Layer 2 quantized ONNX NLI (EN + TR) + cache + `<500 MB` RAM check | Pending | — |
-| **Phase 4** | 3-layer decision engine, optional Layer 3 LLM judge, `verify()` SDK | Pending | `eval-code-auditor` |
-| **Phase 5** | Local SQLite `.veridiff/traces.db`, `@trace`, `--redact-pii`, CLI `eval diff` | Pending | `eval-code-auditor` |
-| **Phase 6** | FastAPI + embedded Split-Pane Web UI/UX | Pending | — |
-| **Phase 7** | RAGTruth / HaluEval / TR benchmark, 5-way ablation, failure analysis, public release | Pending | `eval-code-auditor` |
+| **`v0.1 / M0`** *(Phase 0)* | Repo scaffold, strict schemas, constants, architecture docs, CI | Done | — |
+| **`v0.1 / M1`** *(Phase 1)* | Input ingestion (text/MD/JSON/PDF), deterministic claim splitter, BM25 retriever | Done | — |
+| **`v0.1 / M2`** *(Phase 2)* | Layer 1 EN/TR numeric/date/unit normalizer & risk signal | Next | `eval-code-auditor` |
+| **`v0.1 / M3`** *(Phase 3)* | Layer 2 quantized ONNX NLI (EN + TR) + cache + `<500 MB` RAM check | Pending | — |
+| **`v0.1 / M4`** *(Phase 4)* | 3-layer decision engine, optional Layer 3 LLM judge, `verify()` SDK | Pending | `eval-code-auditor` |
+| **`v0.1 / M5`** *(Phase 5)* | Local SQLite `.veridiff/traces.db`, `@trace`, `--redact-pii`, CLI `eval diff` | Pending | `eval-code-auditor` |
+| **`v0.1 / M6`** *(Phase 6)* | FastAPI + embedded Split-Pane Web UI/UX | Pending | — |
+| **`v0.1 / M7`** *(Phase 7)* | RAGTruth / HaluEval / TR benchmark, 5-way ablation, failure analysis, public release & `v0.1.0` tag | Pending | `eval-code-auditor` |
