@@ -11,6 +11,17 @@ from veridiff.engine import (
     decide_claim_verdict,
     verify,
 )
+from veridiff.eval import (
+    EvalCaseInput,
+    EvalGateConfig,
+    aggregate_case_verdict,
+    compute_percentile,
+    diff_eval_runs,
+    format_eval_diff_markdown,
+    format_verification_markdown,
+    load_eval_dataset,
+    run_eval,
+)
 from veridiff.ingest import (
     ingest_file,
     ingest_json,
@@ -61,8 +72,16 @@ from veridiff.schemas import (
     VerificationConfig,
     VerificationReport,
 )
+from veridiff.store import (
+    StoredEvalCase,
+    StoredEvalRun,
+    TraceRecord,
+    TraceStore,
+    default_db_path,
+)
+from veridiff.trace import redact_report_pii, trace
 
-__version__ = "0.1.4"
+__version__ = "0.1.5"
 
 __all__ = [
     "RESERVED_TEST_SEEDS",
@@ -70,7 +89,9 @@ __all__ = [
     "CaseRegression",
     "ClaimResult",
     "DecomposeMode",
+    "EvalCaseInput",
     "EvalDiffReport",
+    "EvalGateConfig",
     "EvidenceSpan",
     "ExtractedClaim",
     "GateDecision",
@@ -91,18 +112,28 @@ __all__ = [
     "ResolvedModelFiles",
     "RetrievalMode",
     "SourceChunk",
+    "StoredEvalCase",
+    "StoredEvalRun",
+    "TraceRecord",
+    "TraceStore",
     "Verdict",
     "VerificationConfig",
     "VerificationEngine",
     "VerificationReport",
     "__version__",
+    "aggregate_case_verdict",
     "assert_not_reserved_seed",
     "check_numeric_consistency",
     "check_ram_budget",
+    "compute_percentile",
     "decide_claim_verdict",
     "decompose_claims",
     "default_cache_dir",
+    "default_db_path",
+    "diff_eval_runs",
     "extract_quantities",
+    "format_eval_diff_markdown",
+    "format_verification_markdown",
     "get_model_spec",
     "get_peak_rss_mb",
     "ingest_file",
@@ -112,11 +143,15 @@ __all__ = [
     "ingest_sources",
     "ingest_text",
     "is_model_cached",
+    "load_eval_dataset",
     "logits_to_nli_probabilities",
     "parse_judge_response",
     "parse_label_mapping",
     "redact_pii_text",
+    "redact_report_pii",
     "resolve_model_files",
     "retrieve_evidence",
+    "run_eval",
+    "trace",
     "verify",
 ]

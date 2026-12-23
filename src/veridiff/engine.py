@@ -168,6 +168,7 @@ class VerificationEngine:
         model_dir: Path | None = None,
         local_files_only: bool = False,
         strict_ram_guard: bool = False,
+        fallback_on_llm_error: bool = False,
     ) -> None:
         self._config = config if config is not None else VerificationConfig()
 
@@ -188,6 +189,7 @@ class VerificationEngine:
         self._model_dir = model_dir
         self._local_files_only = local_files_only
         self._strict_ram_guard = strict_ram_guard
+        self._fallback_on_llm_error = fallback_on_llm_error
 
         self._nli_scorer: NliScorerProtocol | None = nli_scorer
         self._owns_nli_scorer = False
@@ -288,6 +290,7 @@ class VerificationEngine:
 
             verdict = decision.verdict
             confidence = decision.confidence
+            gate_reason = decision.reason
             llm_escalated = False
             llm_model: str | None = None
             llm_rationale: str | None = None
@@ -310,19 +313,25 @@ class VerificationEngine:
                     if judge_num_note is not None:
                         judge_num_note = check_numeric_consistency(judge_claim, judge_evidence).note
 
-                judge_decision = self._llm_judge.judge(
-                    judge_claim,
-                    judge_evidence,
-                    context_prefix=judge_ctx,
-                    numeric_note=judge_num_note,
-                    nli_probs=best_nli,
-                )
-                verdict = judge_decision.verdict
-                confidence = judge_decision.confidence
-                llm_escalated = True
-                llm_model = judge_decision.model
-                llm_rationale = judge_decision.rationale
-                total_cost_usd += judge_decision.estimated_cost_usd
+                try:
+                    judge_decision = self._llm_judge.judge(
+                        judge_claim,
+                        judge_evidence,
+                        context_prefix=judge_ctx,
+                        numeric_note=judge_num_note,
+                        nli_probs=best_nli,
+                    )
+                except (RuntimeError, ValueError):
+                    if not self._fallback_on_llm_error:
+                        raise
+                    gate_reason = "llm_fallback_on_error"
+                else:
+                    verdict = judge_decision.verdict
+                    confidence = judge_decision.confidence
+                    llm_escalated = True
+                    llm_model = judge_decision.model
+                    llm_rationale = judge_decision.rationale
+                    total_cost_usd += judge_decision.estimated_cost_usd
 
             claim_ms = (time.perf_counter() - claim_start) * 1000.0
             claim_results.append(
@@ -337,7 +346,7 @@ class VerificationEngine:
                         numeric=numeric_signal,
                         nli_probs=best_nli,
                         nli_model=nli_model_id,
-                        gate_reason=decision.reason,
+                        gate_reason=gate_reason,
                         llm_escalated=llm_escalated,
                         llm_model=llm_model,
                         llm_rationale=llm_rationale,
@@ -389,6 +398,7 @@ def verify(
     model_dir: Path | None = None,
     local_files_only: bool = False,
     strict_ram_guard: bool = False,
+    fallback_on_llm_error: bool = False,
     split_clauses: bool = True,
     include_context: bool = True,
     chunk_size: int = 600,
@@ -405,6 +415,7 @@ def verify(
         model_dir=model_dir,
         local_files_only=local_files_only,
         strict_ram_guard=strict_ram_guard,
+        fallback_on_llm_error=fallback_on_llm_error,
     ) as engine:
         return engine.verify(
             answer,

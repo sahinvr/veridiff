@@ -4,9 +4,9 @@ VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: e
 
 ## Active Status
 
-- **Current version:** `v0.1.4`
-- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`
-- **Next:** `v0.1.5` (Local SQLite `@trace`, `--redact-pii`, CLI `eval run`/`eval diff` & CI exit gate)
+- **Current version:** `v0.1.5`
+- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`
+- **Next:** `v0.1.6` (FastAPI + embedded Split-Pane Web UI/UX — optional skill check before start)
 - **Target completion for `v0.1` cycle:** `v0.1.7` (public GitHub release)
 
 ---
@@ -20,8 +20,8 @@ VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: e
 | **`v0.1.2`** | Phase 2 | Layer 1 Deterministic Normalizer | `layers/numeric.py` (EN/TR numbers, dates, percentages, currencies, units + risk signal) | `eval-code-auditor` | Done | `d0b8a45` — 70 tests, 93% cov (`numeric.py` 95%), `PASS WITH NOTES` |
 | **`v0.1.3`** | Phase 3 | Layer 2 Local ONNX NLI | `layers/nli_onnx.py` (INT8 `DeBERTa-v3-small` EN + `mDeBERTa-v3-base` TR), local cache, `<500 MB` RSS RAM guard | `eval-code-auditor` | Done | 88 tests, 93.22% cov (`nli_onnx.py` 91%); EN INT8 `peak_rss=434.1 MB` (`strict_ram_guard=True`), `7.4 ms/pair`, deterministic `batch_size=1`, `PASS` |
 | **`v0.1.4`** | Phase 4 | Decision Engine, Layer 3 & SDK | `engine.py`, optional `layers/llm_judge.py` (OFF by default), calibrated `tau_low`/`tau_high` gate, `verify()` SDK | `eval-code-auditor` | Done | 104 tests, 93.73% cov (`llm_judge.py` 95%, `engine.py` 93%); live `verify()` `411.9 ms`, `peak_rss=443.1 MB`, `$0.0000`; `PASS` (after P1 `numeric_note` PII fix) |
-| **`v0.1.5`** | Phase 5 | Local SQLite `@trace`, PII & CLI | `store.py` (`.veridiff/traces.db`), `trace.py` (`--redact-pii`), `eval.py`, `cli.py` (`verify`, `eval run`, `eval diff`, CI exit-code gate) | `eval-code-auditor` | Next | — |
-| **`v0.1.6`** | Phase 6 | FastAPI & Split-Pane Web UI/UX | `server.py` + `static/` (`veridiff ui`, Scroll-to-Evidence, Decision Card, 3 demos, visual `Eval Diff`, Dark/Light, `j`/`k`, JSON/MD export) | `eval-code-auditor` | Pending | — |
+| **`v0.1.5`** | Phase 5 | Local SQLite `@trace`, PII & CLI | `store.py` (`.veridiff/traces.db`), `trace.py` (`--redact-pii`), `eval.py`, `cli.py` (`verify`, `eval run`, `eval diff`, CI exit-code gate) | `eval-code-auditor` | Done | 118 tests, 92.76% cov (`store.py` 96%, `eval.py` 90%, `cli.py` 89%, `trace.py` 86%); live CLI `eval diff` exit code `1`, `peak_rss=429.3–457.8 MB`; `PASS` |
+| **`v0.1.6`** | Phase 6 | FastAPI & Split-Pane Web UI/UX | `server.py` + `static/` (`veridiff ui`, Scroll-to-Evidence, Decision Card, 3 demos, visual `Eval Diff`, Dark/Light, `j`/`k`, JSON/MD export) | `eval-code-auditor` | Next | — |
 | **`v0.1.7`** | Phase 7 | Scientific Benchmark & Release | `RAGTruth` / `HaluEval` / 25–30 TR field benchmark, `dev`-only calibration, held-out 5-way ablation, failure taxonomy, public release & `v0.1.7` tag | `eval-code-auditor` | Pending | — |
 
 ---
