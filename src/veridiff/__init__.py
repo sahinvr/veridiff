@@ -13,10 +13,21 @@ from veridiff.ingest import (
     ingest_text,
 )
 from veridiff.layers import (
+    ModelSpec,
     NormalizedQuantity,
+    OnnxNliScorer,
     QuantityKind,
+    ResolvedModelFiles,
     check_numeric_consistency,
+    check_ram_budget,
+    default_cache_dir,
     extract_quantities,
+    get_model_spec,
+    get_peak_rss_mb,
+    is_model_cached,
+    logits_to_nli_probabilities,
+    parse_label_mapping,
+    resolve_model_files,
 )
 from veridiff.retrieve import BM25Retriever, retrieve_evidence
 from veridiff.schemas import (
@@ -37,7 +48,7 @@ from veridiff.schemas import (
     VerificationReport,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.1.3"
 
 __all__ = [
     "RESERVED_TEST_SEEDS",
@@ -50,10 +61,13 @@ __all__ = [
     "ExtractedClaim",
     "LanguageProfile",
     "LayerSignals",
+    "ModelSpec",
     "NliProbabilities",
     "NormalizedQuantity",
     "NumericSignal",
+    "OnnxNliScorer",
     "QuantityKind",
+    "ResolvedModelFiles",
     "RetrievalMode",
     "SourceChunk",
     "Verdict",
@@ -62,13 +76,21 @@ __all__ = [
     "__version__",
     "assert_not_reserved_seed",
     "check_numeric_consistency",
+    "check_ram_budget",
     "decompose_claims",
+    "default_cache_dir",
     "extract_quantities",
+    "get_model_spec",
+    "get_peak_rss_mb",
     "ingest_file",
     "ingest_json",
     "ingest_markdown",
     "ingest_pdf",
     "ingest_sources",
     "ingest_text",
+    "is_model_cached",
+    "logits_to_nli_probabilities",
+    "parse_label_mapping",
+    "resolve_model_files",
     "retrieve_evidence",
 ]
