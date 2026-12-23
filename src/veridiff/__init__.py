@@ -4,6 +4,13 @@ from __future__ import annotations
 
 from veridiff.constants import RESERVED_TEST_SEEDS, assert_not_reserved_seed
 from veridiff.decompose import decompose_claims
+from veridiff.engine import (
+    GateDecision,
+    NliScorerProtocol,
+    VerificationEngine,
+    decide_claim_verdict,
+    verify,
+)
 from veridiff.ingest import (
     ingest_file,
     ingest_json,
@@ -13,6 +20,11 @@ from veridiff.ingest import (
     ingest_text,
 )
 from veridiff.layers import (
+    HttpLlmJudge,
+    LlmJudgeConfig,
+    LlmJudgeDecision,
+    LlmJudgeProtocol,
+    LlmProvider,
     ModelSpec,
     NormalizedQuantity,
     OnnxNliScorer,
@@ -26,7 +38,9 @@ from veridiff.layers import (
     get_peak_rss_mb,
     is_model_cached,
     logits_to_nli_probabilities,
+    parse_judge_response,
     parse_label_mapping,
+    redact_pii_text,
     resolve_model_files,
 )
 from veridiff.retrieve import BM25Retriever, retrieve_evidence
@@ -48,7 +62,7 @@ from veridiff.schemas import (
     VerificationReport,
 )
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 
 __all__ = [
     "RESERVED_TEST_SEEDS",
@@ -59,10 +73,17 @@ __all__ = [
     "EvalDiffReport",
     "EvidenceSpan",
     "ExtractedClaim",
+    "GateDecision",
+    "HttpLlmJudge",
     "LanguageProfile",
     "LayerSignals",
+    "LlmJudgeConfig",
+    "LlmJudgeDecision",
+    "LlmJudgeProtocol",
+    "LlmProvider",
     "ModelSpec",
     "NliProbabilities",
+    "NliScorerProtocol",
     "NormalizedQuantity",
     "NumericSignal",
     "OnnxNliScorer",
@@ -72,11 +93,13 @@ __all__ = [
     "SourceChunk",
     "Verdict",
     "VerificationConfig",
+    "VerificationEngine",
     "VerificationReport",
     "__version__",
     "assert_not_reserved_seed",
     "check_numeric_consistency",
     "check_ram_budget",
+    "decide_claim_verdict",
     "decompose_claims",
     "default_cache_dir",
     "extract_quantities",
@@ -90,7 +113,10 @@ __all__ = [
     "ingest_text",
     "is_model_cached",
     "logits_to_nli_probabilities",
+    "parse_judge_response",
     "parse_label_mapping",
+    "redact_pii_text",
     "resolve_model_files",
     "retrieve_evidence",
+    "verify",
 ]

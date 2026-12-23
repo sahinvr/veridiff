@@ -147,6 +147,7 @@ class LayerSignals(_StrictModel):
     numeric: NumericSignal = Field(default_factory=NumericSignal)
     nli_probs: NliProbabilities | None = None
     nli_model: str | None = None
+    gate_reason: str | None = None
     llm_escalated: bool = False
     llm_model: str | None = None
     llm_rationale: str | None = None

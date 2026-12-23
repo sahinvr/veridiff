@@ -8,7 +8,7 @@
 
 **Local-first, zero-Docker, 3-layer hybrid hallucination verification and regression `eval diff` engine.**
 
-> Status: **v0.1.3** — `v0.1.0`–`v0.1.3` (scaffold & contracts, ingestion/decomposition/BM25 retrieval, audited Layer 1 EN/TR numeric/date/unit normalizer, and Layer 2 local quantized INT8 ONNX NLI with verified `444.4 MB` peak RSS) are complete.
+> Status: **v0.1.4** — `v0.1.0`–`v0.1.4` (scaffold & contracts, ingestion/decomposition/BM25 retrieval, audited Layer 1 EN/TR numeric/date/unit normalizer, Layer 2 quantized INT8 ONNX NLI, and audited 3-layer `verify()` SDK with optional Layer 3 LLM Judge OFF by default) are complete.
 
 ---
 
@@ -54,8 +54,8 @@ pytest -v
 | **`v0.1.1`** | Input ingestion (text/MD/JSON/PDF), claim splitter, BM25 retriever | Completed |
 | **`v0.1.2`** | Layer 1 EN/TR numeric, date, and unit normalizer | Completed |
 | **`v0.1.3`** | Layer 2 quantized ONNX NLI (EN + multilingual/TR) & RAM guard | Completed |
-| **`v0.1.4`** | 3-layer decision engine, optional Layer 3 LLM judge, `verify()` SDK | **Next** |
-| **`v0.1.5`** | Local SQLite `@trace`, `--redact-pii`, CLI `eval diff` & CI exit gate | Planned |
+| **`v0.1.4`** | 3-layer decision engine, optional Layer 3 LLM judge, `verify()` SDK | Completed |
+| **`v0.1.5`** | Local SQLite `@trace`, `--redact-pii`, CLI `eval diff` & CI exit gate | **Next** |
 | **`v0.1.6`** | FastAPI + embedded Split-Pane Web UI/UX | Planned |
 | **`v0.1.7`** | `RAGTruth` / `HaluEval` / TR benchmark, 5-way ablation, failure taxonomy, public release | Planned |
 

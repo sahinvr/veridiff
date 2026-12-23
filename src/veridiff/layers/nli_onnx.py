@@ -8,6 +8,7 @@ import os
 import re
 import resource
 import sys
+import unicodedata
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -40,7 +41,8 @@ _ANAPHORA_RE = re.compile(
 
 def _needs_context(claim_text: str) -> bool:
     """Return True when ``claim_text`` contains unresolved pronouns or demonstratives."""
-    lowered = claim_text.strip().replace("İ", "i").lower().replace("\u0307", "")
+    nfc = unicodedata.normalize("NFC", claim_text.strip())
+    lowered = nfc.replace("İ", "i").lower().replace("\u0307", "")
     return _ANAPHORA_RE.search(lowered) is not None
 
 

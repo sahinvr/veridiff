@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+from veridiff.layers.llm_judge import (
+    HttpLlmJudge,
+    LlmJudgeConfig,
+    LlmJudgeDecision,
+    LlmJudgeProtocol,
+    LlmProvider,
+    parse_judge_response,
+    redact_pii_text,
+)
 from veridiff.layers.nli_onnx import (
     ModelSpec,
     OnnxNliScorer,
@@ -23,6 +32,11 @@ from veridiff.layers.numeric import (
 )
 
 __all__ = [
+    "HttpLlmJudge",
+    "LlmJudgeConfig",
+    "LlmJudgeDecision",
+    "LlmJudgeProtocol",
+    "LlmProvider",
     "ModelSpec",
     "NormalizedQuantity",
     "OnnxNliScorer",
@@ -36,6 +50,8 @@ __all__ = [
     "get_peak_rss_mb",
     "is_model_cached",
     "logits_to_nli_probabilities",
+    "parse_judge_response",
     "parse_label_mapping",
+    "redact_pii_text",
     "resolve_model_files",
 ]
