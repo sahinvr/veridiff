@@ -366,25 +366,26 @@ _BPS_RE = re.compile(
     rf"(bps|basis[ \t]+points?|baz[ \t]+puan(?:ı|i)?)(?![a-zçğıöşü])"
 )
 
+_UNIT_SEP = r"(?:[ \t]*|-)"
 _DURATION_ALT = "|".join(sorted(_DURATION_UNITS.keys(), key=len, reverse=True))
 _DURATION_RE = re.compile(
-    rf"(?<![a-zçğıöşü\d]){_SIGN_OPT}({_NUM_CORE})[ \t]*({_DURATION_ALT})(?![a-zçğıöşü])"
+    rf"(?<![a-zçğıöşü\d]){_SIGN_OPT}({_NUM_CORE}){_UNIT_SEP}({_DURATION_ALT})(?![a-zçğıöşü])"
 )
 
 _LENGTH_ALT = "|".join(sorted(_LENGTH_UNITS.keys(), key=len, reverse=True))
 _LENGTH_RE = re.compile(
-    rf"(?<![A-Za-zÇĞİÖŞÜçğıöşü\d]){_SIGN_OPT}({_NUM_CORE})[ \t]*({_LENGTH_ALT})"
+    rf"(?<![A-Za-zÇĞİÖŞÜçğıöşü\d]){_SIGN_OPT}({_NUM_CORE}){_UNIT_SEP}({_LENGTH_ALT})"
     rf"(?![A-Za-zÇĞİÖŞÜçğıöşü])"
 )
 
 _MASS_ALT = "|".join(sorted(_MASS_UNITS.keys(), key=len, reverse=True))
 _MASS_RE = re.compile(
-    rf"(?<![A-Za-zÇĞİÖŞÜçğıöşü\d]){_SIGN_OPT}({_NUM_CORE})[ \t]*({_MASS_ALT})"
+    rf"(?<![A-Za-zÇĞİÖŞÜçğıöşü\d]){_SIGN_OPT}({_NUM_CORE}){_UNIT_SEP}({_MASS_ALT})"
     rf"(?![A-Za-zÇĞİÖŞÜçğıöşü])"
 )
 
 _DATA_RE = re.compile(
-    rf"(?<![A-Za-zÇĞİÖŞÜçğıöşü\d]){_SIGN_OPT}({_NUM_CORE})[ \t]*"
+    rf"(?<![A-Za-zÇĞİÖŞÜçğıöşü\d]){_SIGN_OPT}({_NUM_CORE}){_UNIT_SEP}"
     rf"(KB|MB|GB|TB|kb|mb|gb|tb)(?![A-Za-zÇĞİÖŞÜçğıöşü])"
 )
 

@@ -7,7 +7,7 @@ VeriDiff is a **local-first, zero-Docker, 3-layer hybrid hallucination verificat
 - **Single Lean Package:** Default install avoids PyTorch and Node.js. Core runtime uses **ONNX Runtime** (quantized INT8) targeting **`<500 MB` peak RSS RAM** on 8 GB Apple Silicon (`arm64`). PyTorch remains an optional extra (`veridiff[torch]`).
 - **Privacy & Zero-Cost Default:** Layer 1 (deterministic checks) and Layer 2 (local ONNX NLI) run fully offline with zero telemetry and zero API calls. Layer 3 (LLM Judge) is **OFF by default** (`enable_llm_judge=False`). Optional `--redact-pii` masks sensitive patterns before storage or optional escalation.
 - **Language Strategy:** Primary benchmark is **English** (`RAGTruth` and `HaluEval`) for comparable open-source metrics; an optional **Multilingual (Turkish)** NLI profile and a curated 25–30 case Turkish field test set evaluate real-world generalization separately.
-- **Input Scope (v1):** Plain text, Markdown, JSON/chunk lists, and text-based PDF (`PyMuPDF`/`pypdf`). OCR and complex table parsing are deferred to v2.
+- **Input Scope (v1):** Plain text, Markdown, JSON/chunk lists, and text-based PDF (`pypdf`). OCR and complex table parsing are deferred to v2.
 - **UI Architecture:** FastAPI REST server + embedded modern HTML/CSS/JS (zero Node.js, ~30 MB RAM) with Split-Pane `Quick Verify`, Scroll-to-Evidence, transparent layer Decision Card, 3 one-click demo scenarios, visual `Eval Diff`, Dark/Light theme, `j`/`k` navigation, and JSON/Markdown export.
 
 ## 3-Layer Verification Pipeline
@@ -33,16 +33,16 @@ flowchart LR
 1. **Layer 1 (`numeric.py`, 0 ms, $0):** Normalizes EN/TR numbers, dates, percentages, currencies, and durations (`1.5M` vs `1,500,000`, unit conversions). Emits risk signals (`mismatch_detected`, `missing_values`, `conflicting_pairs`) rather than hard regex false-positive verdicts.
 2. **Layer 2 (`nli_onnx.py`, CPU, `<500 MB` RAM):** Runs quantized INT8 ONNX models (`Xenova/nli-deberta-v3-small` for EN; `Xenova/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7` for multilingual/TR). Produces normalized `NliProbabilities` summing to `1.0`.
 3. **Calibration Gate & Layer 3 (`engine.py`, `llm_judge.py`):**
-   - `entailment >= tau_high` with no numeric risk → `SUPPORTED`.
-   - `contradiction >= tau_high` → `CONTRADICTED`.
-   - Gray zone (low confidence, `neutral`, or numeric risk): returns `UNSUPPORTED` locally when `enable_llm_judge=False`; escalates only the ambiguous claim to the structured-output LLM Judge when explicitly enabled.
+   - **High confidence (`>= tau_high`):** `entailment >= tau_high` with no numeric risk and no conflicting evidence spans → `SUPPORTED`; `contradiction >= tau_high` → `CONTRADICTED`.
+   - **Low-signal neutral (`max(entailment, contradiction) < tau_low`):** with no numeric conflict → `UNSUPPORTED` locally (avoids wasting Layer 3 on clearly ungrounded claims).
+   - **Gray zone (`tau_low <= max(entailment, contradiction) < tau_high`, OR Layer 1 numeric risk, OR conflicting evidence spans):** returns conservatively locally (`UNSUPPORTED` or `CONTRADICTED` on clear conflict) when `enable_llm_judge=False`; escalates only the ambiguous claim to the structured-output LLM Judge when explicitly enabled.
 
 ## Core Data Contracts (`src/veridiff/schemas.py`)
 
 All contracts use immutable, strict Pydantic v2 models (`extra="forbid"`, `frozen=True`):
 
 - `Verdict`: `SUPPORTED` | `UNSUPPORTED` | `CONTRADICTED`
-- `EvidenceSpan`: `source_id`, `text`, `start_char`, `end_char`, `page_num`, `retrieval_score`
+- `EvidenceSpan`: `source_id`, `chunk_id`, `section`, `text`, `start_char`, `end_char`, `page_num`, `retrieval_score`
 - `LayerSignals`: `numeric`, `nli_probs`, `nli_model`, `llm_escalated`, `llm_model`, `llm_rationale`
 - `ClaimResult`: `claim_id`, `claim_text`, `context_prefix`, `verdict`, `confidence`, `evidence_spans`, `signals`, `latency_ms`
 - `VerificationConfig`: privacy-first defaults (`enable_llm_judge=False`, `redact_pii=False`, `max_ram_mb=500`, `tau_low=0.35`, `tau_high=0.75`)
@@ -72,8 +72,8 @@ All contracts use immutable, strict Pydantic v2 models (`extra="forbid"`, `froze
 | **`v0.1.0`** | Repo scaffold, strict schemas, constants, architecture docs, CI | Done | — |
 | **`v0.1.1`** | Input ingestion (text/MD/JSON/PDF), deterministic claim splitter, BM25 retriever | Done | — |
 | **`v0.1.2`** | Layer 1 EN/TR numeric/date/unit normalizer & risk signal | Done | `eval-code-auditor` (`PASS WITH NOTES`) |
-| **`v0.1.3`** | Layer 2 quantized ONNX NLI (EN + TR) + cache + `<500 MB` RAM check | Done | — |
+| **`v0.1.3`** | Layer 2 quantized ONNX NLI (EN + TR) + cache + `<500 MB` RAM check | Done | `eval-code-auditor` (`PASS WITH NOTES` → hardened) |
 | **`v0.1.4`** | 3-layer decision engine, optional Layer 3 LLM judge, `verify()` SDK | Next | `eval-code-auditor` |
 | **`v0.1.5`** | Local SQLite `.veridiff/traces.db`, `@trace`, `--redact-pii`, CLI `eval diff` | Pending | `eval-code-auditor` |
-| **`v0.1.6`** | FastAPI + embedded Split-Pane Web UI/UX | Pending | — |
+| **`v0.1.6`** | FastAPI + embedded Split-Pane Web UI/UX | Pending | `eval-code-auditor` |
 | **`v0.1.7`** | RAGTruth / HaluEval / TR benchmark, 5-way ablation, failure analysis, public release | Pending | `eval-code-auditor` |

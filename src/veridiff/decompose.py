@@ -1,8 +1,9 @@
-"""Deterministic, zero-latency claim decomposition with previous-sentence context."""
+"""Deterministic, zero-latency claim decomposition with block-scoped context windows."""
 
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from veridiff.schemas import ExtractedClaim
 
@@ -10,6 +11,7 @@ _LIST_MARKER_RE = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])[ \t]+")
 _PUNCT_RUN_RE = re.compile(r"[.!?]+")
 _WORD_RE = re.compile(r"[0-9A-Za-zÇĞİÖŞÜçğıöşü]+", re.UNICODE)
 _OPENING_QUOTES = frozenset({'"', "'", "\u201c", "\u2018", "("})
+_TR_LOWER_MAP = str.maketrans("ÇĞİÖŞÜ", "çğıöşü")
 
 _ABBREVIATIONS: frozenset[str] = frozenset(
     {
@@ -62,17 +64,51 @@ _ABBREVIATIONS: frozenset[str] = frozenset(
         "aş",
         "a.ş",
         "t.c",
+        "sn",
+        "sy",
+        "tel",
+        "cad",
+        "sok",
+        "mah",
+        "apt",
     }
 )
 
 _CONTRASTIVE_CLAUSE_RE = re.compile(
-    r";|,\s+(?:whereas|while|however,|although|but|ancak|fakat|oysa|buna karşın|buna rağmen)\s+",
-    re.IGNORECASE,
+    r";|,\s+(?:whereas|while|however,|although|but|ancak|fakat|oysa|buna karş[ıi]n|buna rağmen)\s+",
 )
 
 
 def _lower_tr(text: str) -> str:
-    return text.replace("İ", "i").lower().replace("\u0307", "")
+    """Lowercase text with NFC + Turkish ``İ -> i`` handling."""
+    nfc = unicodedata.normalize("NFC", text)
+    return nfc.translate(_TR_LOWER_MAP).lower().replace("\u0307", "")
+
+
+def _nfc_lower_with_orig_map(snippet: str) -> tuple[str, list[int]]:
+    """Return Turkish-lowercased NFC text plus a map from NFC char index -> original index.
+
+    Handles macOS NFD combining sequences (e.g. ``s\\u0327`` -> ``ş``, ``I\\u0307`` -> ``i``)
+    so regex offsets on the normalized string map back exactly to the original string.
+    """
+    nfc_chars: list[str] = []
+    orig_indices: list[int] = []
+    idx = 0
+    length = len(snippet)
+
+    while idx < length:
+        end = idx + 1
+        while end < length and unicodedata.combining(snippet[end]):
+            end += 1
+        cluster = unicodedata.normalize("NFC", snippet[idx:end])
+        lowered = cluster.translate(_TR_LOWER_MAP).lower().replace("\u0307", "")
+        for ch in lowered:
+            nfc_chars.append(ch)
+            orig_indices.append(idx)
+        idx = end
+
+    orig_indices.append(length)
+    return "".join(nfc_chars), orig_indices
 
 
 def _trim_span(text: str, start: int, end: int) -> tuple[int, int] | None:
@@ -183,7 +219,6 @@ def _split_sentences(text: str, block_start: int, block_end: int) -> list[tuple[
         punct_start = match.start()
         punct_end = match.end()
 
-        # Must be followed by whitespace and a sentence-starting character.
         if punct_end >= block_end:
             continue
         if not text[punct_end].isspace():
@@ -238,8 +273,8 @@ def _is_inside_quotes_or_parens(text: str, start: int, target: int) -> bool:
 
 
 def _has_enough_content(text: str, start: int, end: int, min_claim_chars: int) -> bool:
-    snippet = text[start:end]
-    return len(snippet) >= min_claim_chars and len(_WORD_RE.findall(snippet)) >= 3
+    snippet = unicodedata.normalize("NFC", text[start:end])
+    return len(text[start:end]) >= min_claim_chars and len(_WORD_RE.findall(snippet)) >= 3
 
 
 def _split_clauses(
@@ -249,15 +284,19 @@ def _split_clauses(
     *,
     min_claim_chars: int,
 ) -> list[tuple[int, int]]:
+    sentence_slice = text[sent_start:sent_end]
+    norm_slice, orig_map = _nfc_lower_with_orig_map(sentence_slice)
     clauses: list[tuple[int, int]] = []
     cursor = sent_start
 
-    for match in _CONTRASTIVE_CLAUSE_RE.finditer(text, sent_start, sent_end):
-        if _is_inside_quotes_or_parens(text, sent_start, match.start()):
+    for match in _CONTRASTIVE_CLAUSE_RE.finditer(norm_slice):
+        match_start = sent_start + orig_map[match.start()]
+        match_end = sent_start + orig_map[match.end()]
+        if _is_inside_quotes_or_parens(text, sent_start, match_start):
             continue
 
-        left_trimmed = _trim_span(text, cursor, match.start())
-        right_trimmed = _trim_span(text, match.end(), sent_end)
+        left_trimmed = _trim_span(text, cursor, match_start)
+        right_trimmed = _trim_span(text, match_end, sent_end)
         if left_trimmed is None or right_trimmed is None:
             continue
 
@@ -281,62 +320,57 @@ def decompose_claims(
     split_clauses: bool = True,
     min_claim_chars: int = 5,
 ) -> tuple[ExtractedClaim, ...]:
-    """Deterministically decompose text into claims with exact offsets and context windows."""
+    """Deterministically decompose text into claims with exact offsets and block-scoped context."""
     if min_claim_chars < 1:
         raise ValueError(f"min_claim_chars must be >= 1, got {min_claim_chars}.")
     if not text.strip():
         return ()
 
     blocks = _split_blocks(text)
-    sentence_spans: list[tuple[int, int]] = []
-    for block_start, block_end in blocks:
-        sentence_spans.extend(_split_sentences(text, block_start, block_end))
-
     claims: list[ExtractedClaim] = []
-    prev_sentence_text: str | None = None
     sentence_index = 0
     claim_counter = 0
 
-    for sent_start, sent_end in sentence_spans:
-        full_sentence = text[sent_start:sent_end]
-        if len(full_sentence) < min_claim_chars:
-            continue
+    for block_start, block_end in blocks:
+        # Reset context at each paragraph or bullet boundary so unrelated items never bleed.
+        prev_sentence_text: str | None = None
+        for sent_start, sent_end in _split_sentences(text, block_start, block_end):
+            full_sentence = text[sent_start:sent_end]
+            if len(full_sentence) < min_claim_chars:
+                continue
 
-        clause_spans = (
-            _split_clauses(text, sent_start, sent_end, min_claim_chars=min_claim_chars)
-            if split_clauses
-            else [(sent_start, sent_end)]
-        )
-        kept_clauses = [
-            (c_start, c_end)
-            for c_start, c_end in clause_spans
-            if (c_end - c_start) >= min_claim_chars
-        ]
-        if not kept_clauses:
-            continue
-
-        first_clause_text = text[kept_clauses[0][0] : kept_clauses[0][1]]
-        for clause_idx, (c_start, c_end) in enumerate(kept_clauses):
-            context_prefix: str | None = None
-            if include_context:
-                if sentence_index == 0:
-                    context_prefix = first_clause_text if clause_idx > 0 else None
-                else:
-                    context_prefix = prev_sentence_text
-
-            claim_counter += 1
-            claims.append(
-                ExtractedClaim(
-                    claim_id=f"c{claim_counter}",
-                    text=text[c_start:c_end],
-                    context_prefix=context_prefix,
-                    start_char=c_start,
-                    end_char=c_end,
-                    sentence_index=sentence_index,
-                )
+            clause_spans = (
+                _split_clauses(text, sent_start, sent_end, min_claim_chars=min_claim_chars)
+                if split_clauses
+                else [(sent_start, sent_end)]
             )
+            kept_clauses = [
+                (c_start, c_end)
+                for c_start, c_end in clause_spans
+                if (c_end - c_start) >= min_claim_chars
+            ]
+            if not kept_clauses:
+                continue
 
-        prev_sentence_text = full_sentence
-        sentence_index += 1
+            first_clause_text = text[kept_clauses[0][0] : kept_clauses[0][1]]
+            for clause_idx, (c_start, c_end) in enumerate(kept_clauses):
+                context_prefix: str | None = None
+                if include_context:
+                    context_prefix = first_clause_text if clause_idx > 0 else prev_sentence_text
+
+                claim_counter += 1
+                claims.append(
+                    ExtractedClaim(
+                        claim_id=f"c{claim_counter}",
+                        text=text[c_start:c_end],
+                        context_prefix=context_prefix,
+                        start_char=c_start,
+                        end_char=c_end,
+                        sentence_index=sentence_index,
+                    )
+                )
+
+            prev_sentence_text = full_sentence
+            sentence_index += 1
 
     return tuple(claims)

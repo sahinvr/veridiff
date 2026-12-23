@@ -114,3 +114,36 @@ def test_decompose_empty_and_min_chars() -> None:
 
     with pytest.raises(ValueError, match="min_claim_chars"):
         decompose_claims("Hello world.", min_claim_chars=0)
+
+
+def test_decompose_block_scoped_context_and_nfd_uppercase_turkish() -> None:
+    text = (
+        "First paragraph claim one.\n\n"
+        "Second paragraph starts fresh.\n"
+        "- Bullet one is standalone.\n"
+        "- Bullet two does not inherit bullet one."
+    )
+    claims = decompose_claims(text)
+    assert [c.context_prefix for c in claims] == [None, None, None, None]
+
+    # Multi-clause second sentence: clause 0 gets prev sentence, clause 1 gets clause 0.
+    two_sent = (
+        "Acme launched CloudSync in 2026. "
+        "Revenue grew by 20% last year, whereas operating costs fell by 5%."
+    )
+    two_claims = decompose_claims(two_sent)
+    assert len(two_claims) == 3
+    assert two_claims[0].context_prefix is None
+    assert two_claims[1].context_prefix == "Acme launched CloudSync in 2026."
+    assert two_claims[2].context_prefix == "Revenue grew by 20% last year"
+
+    # NFD Turkish abbreviation and uppercase "BUNA KARŞIN" contrastive clause.
+    tr_nfd = (
+        "Doc\u0327. Dr. Kaya yeni ofisi ac\u0327tı ve satıs\u0327lar arttı, "
+        "BUNA KARS\u0327IN maliyetler sabit kaldı."
+    )
+    tr_claims = decompose_claims(tr_nfd)
+    assert len(tr_claims) == 2
+    assert tr_claims[0].text.startswith("Doc\u0327. Dr. Kaya")
+    for claim in tr_claims:
+        assert tr_nfd[claim.start_char : claim.end_char] == claim.text

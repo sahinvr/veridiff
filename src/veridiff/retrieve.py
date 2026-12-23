@@ -4,20 +4,20 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 
+from veridiff.layers.numeric import QuantityKind, extract_quantities
 from veridiff.schemas import EvidenceSpan, ExtractedClaim, SourceChunk
 
 _TOKEN_RE = re.compile(r"[0-9a-zçğıöşü]+", re.UNICODE)
-_NUMERIC_RE = re.compile(
-    r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])(?:\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)[ \t]*%?",
-    re.UNICODE,
-)
-_THOUSANDS_COMMA_RE = re.compile(r"^\d{1,3}(?:,\d{3})+$")
-_THOUSANDS_DOT_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+$")
 _ENTITY_RE = re.compile(
-    r"\b(?:[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ0-9]{1,}|[A-ZÇĞİÖŞÜ][a-zçğıöşü0-9]+)\b",
+    r"\b(?:"
+    r"[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ0-9]{1,}"
+    r"|"
+    r"[A-ZÇĞİÖŞÜ][a-zçğıöşü0-9]+(?:[A-ZÇĞİÖŞÜ][a-zçğıöşü0-9]*)*"
+    r")\b",
     re.UNICODE,
 )
 
@@ -89,37 +89,37 @@ _COMPETING_NUMERIC_FACTOR = 0.25
 
 
 def _normalize_text(text: str) -> str:
-    """Lowercase text safely for Turkish dotted capital I (``İ``)."""
-    return text.replace("İ", "i").lower().replace("\u0307", "")
+    """Normalize to NFC and lowercase safely for Turkish dotted capital I (``İ``)."""
+    return unicodedata.normalize("NFC", text).replace("İ", "i").lower().replace("\u0307", "")
 
 
 def _tokenize(text: str) -> list[str]:
     return _TOKEN_RE.findall(_normalize_text(text))
 
 
-def _normalize_number(raw: str) -> str:
-    token = raw.strip().rstrip("%").strip()
-    if _THOUSANDS_COMMA_RE.fullmatch(token):
-        token = token.replace(",", "")
-    elif _THOUSANDS_DOT_RE.fullmatch(token):
-        token = token.replace(".", "")
-    else:
-        token = token.replace(",", ".")
-
-    if "." in token:
-        int_part, frac_part = token.split(".", maxsplit=1)
-        frac_part = frac_part.rstrip("0")
-        token = int_part if not frac_part else f"{int_part}.{frac_part}"
-    return token
-
-
-def _extract_numeric_tokens(text: str) -> frozenset[str]:
-    return frozenset(_normalize_number(m.group(0)) for m in _NUMERIC_RE.finditer(text))
+def _canonical_numeric_keys(text: str) -> frozenset[str]:
+    """Extract canonical numeric and date keys aligned with Layer 1 normalization."""
+    keys: set[str] = set()
+    for q in extract_quantities(text):
+        if q.kind is QuantityKind.DATE and q.date_parts is not None:
+            y, m, d = q.date_parts
+            keys.add(f"DATE:{y}:{m}:{d}")
+            if q.alt_date_parts is not None:
+                ay, am, ad = q.alt_date_parts
+                keys.add(f"DATE:{ay}:{am}:{ad}")
+            if y is not None:
+                keys.add(f"YEAR:{y}")
+        elif q.value is not None:
+            # Round to 4 significant decimal digits so equivalent unit/magnitude forms match.
+            rounded = f"{q.value:.4g}"
+            keys.add(f"VAL:{rounded}")
+    return frozenset(keys)
 
 
 def _extract_entity_tokens(text: str) -> frozenset[str]:
+    nfc = unicodedata.normalize("NFC", text)
     entities: set[str] = set()
-    for match in _ENTITY_RE.finditer(text):
+    for match in _ENTITY_RE.finditer(nfc):
         norm = _normalize_text(match.group(0))
         if len(norm) >= 2 and norm not in _ENTITY_STOPWORDS:
             entities.add(norm)
@@ -135,7 +135,7 @@ class _IndexedChunk:
         self.term_counts: Counter[str] = Counter(tokens)
         self.length = len(tokens)
         self.norm_tokens = frozenset(self.term_counts.keys())
-        self.numeric_tokens = _extract_numeric_tokens(chunk.text)
+        self.numeric_tokens = _canonical_numeric_keys(chunk.text)
 
 
 class BM25Retriever:
@@ -202,7 +202,7 @@ class BM25Retriever:
         for token in _tokenize(query):
             term_weights[token] = 1.0
 
-        query_nums = _extract_numeric_tokens(query)
+        query_nums = _canonical_numeric_keys(query)
         entity_source = f"{context_prefix} {query}" if context_prefix else query
         query_entities = _extract_entity_tokens(entity_source)
 
@@ -245,6 +245,8 @@ class BM25Retriever:
                 end_char=chunk.end_char,
                 page_num=chunk.page_num,
                 retrieval_score=round(score, 6),
+                chunk_id=chunk.chunk_id,
+                section=chunk.section,
             )
             for score, _, chunk in scored[:top_k]
         )

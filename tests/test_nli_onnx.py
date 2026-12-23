@@ -269,3 +269,147 @@ def test_scorer_constructor_and_batch_validation() -> None:
     scorer = OnnxNliScorer()
     with pytest.raises(ValueError, match="batch_size"):
         scorer.score_pairs([("a", "b")], batch_size=0)
+
+
+def test_parse_label_mapping_negative_oob_and_label2id_fallback(tmp_path: Path) -> None:
+    neg_cfg = tmp_path / "neg.json"
+    neg_cfg.write_text(
+        json.dumps({"id2label": {"-1": "entailment", "0": "neutral", "1": "contradiction"}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Label index must be >= 0"):
+        parse_label_mapping(neg_cfg)
+
+    # id2label has generic LABEL_0 names -> falls back to label2id.
+    fallback_cfg = tmp_path / "fallback.json"
+    fallback_cfg.write_text(
+        json.dumps(
+            {
+                "id2label": {"0": "LABEL_0", "1": "LABEL_1", "2": "LABEL_2"},
+                "label2id": {"entailment": 2, "neutral": 0, "contradiction": 1},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert parse_label_mapping(fallback_cfg) == (2, 0, 1)
+
+    with pytest.raises(ValueError, match="out of bounds"):
+        logits_to_nli_probabilities([1.0, 2.0, 3.0], (0, 1, 5))
+
+    with pytest.raises(ValueError, match="finite"):
+        logits_to_nli_probabilities([1.0, float("nan"), 0.0], (0, 1, 2))
+
+
+def test_resolve_model_files_cache_first_and_error_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spec = ModelSpec(repo_id="local/cache-first")
+    calls: list[bool] = []
+
+    def _fake_download(
+        repo_id: str,
+        filename: str,
+        cache_dir: str,
+        local_files_only: bool,
+    ) -> str:
+        calls.append(local_files_only)
+        path = tmp_path / Path(filename).name
+        path.write_bytes(b"ok")
+        return str(path)
+
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", _fake_download)
+    resolved = resolve_model_files(spec, cache_dir=tmp_path, local_files_only=False)
+    assert resolved.model_path.exists()
+    # Must resolve strictly from cache first without making any network call.
+    assert calls and all(flag is True for flag in calls)
+
+    # Network-mode error must NOT falsely claim local_files_only=True.
+    from huggingface_hub.errors import EntryNotFoundError
+
+    def _missing_download(
+        repo_id: str,
+        filename: str,
+        cache_dir: str,
+        local_files_only: bool,
+    ) -> str:
+        raise EntryNotFoundError("not found")
+
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", _missing_download)
+    with pytest.raises(FileNotFoundError, match="Hugging Face Hub"):
+        resolve_model_files(spec, cache_dir=tmp_path, local_files_only=False)
+
+
+def test_selective_context_injection_and_score_claim_spans() -> None:
+    tok = _build_in_memory_tokenizer()
+    logits_queue = [
+        np.asarray([[0.1, 4.0, 0.1]], dtype=np.float32),  # span 0: entailment
+        np.asarray([[4.0, 0.1, 0.1]], dtype=np.float32),  # span 1: contradiction
+    ]
+    fake_session = _FakeSession(logits_queue)
+    scorer = OnnxNliScorer(
+        language=LanguageProfile.EN,
+        _session=fake_session,
+        _tokenizer=tok,
+        _label_indices=(1, 2, 0),
+    )
+
+    # Self-contained claim must NOT prepend context_prefix (prevents false-premise poisoning).
+    all_probs = scorer.score_claim_spans(
+        "acme policy",
+        ("acme policy", "returns 30 days"),
+        context_prefix="returns 14 days",
+    )
+    assert len(all_probs) == 2
+    assert all_probs[0].entailment > 0.9
+    assert all_probs[1].contradiction > 0.9
+    # Verify "returns" (token id 2 from context_prefix) was NOT injected.
+    assert 2 not in fake_session.recorded_feeds[0]["input_ids"][0].tolist()
+
+    # Pronoun claim ("it 30 days") MUST prepend context_prefix automatically.
+    fake_session2 = _FakeSession([np.asarray([[0.1, 3.5, 0.2]], dtype=np.float32)])
+    scorer2 = OnnxNliScorer(
+        language=LanguageProfile.EN,
+        _session=fake_session2,
+        _tokenizer=tok,
+        _label_indices=(1, 2, 0),
+    )
+    single = scorer2.score_claim_spans(
+        "it 30 days",
+        ("acme policy",),
+        context_prefix="returns 14 days",
+    )
+    assert len(single) == 1
+    assert 2 in fake_session2.recorded_feeds[0]["input_ids"][0].tolist()
+    assert scorer2.model_id == "Xenova/nli-deberta-v3-small"
+
+
+def test_scorer_load_rolls_back_state_on_strict_ram_memory_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    model_dir = tmp_path / "model"
+    (model_dir / "onnx").mkdir(parents=True)
+    (model_dir / "onnx" / "model_int8.onnx").write_bytes(b"fake")
+    tok = _build_in_memory_tokenizer()
+    tok.save(str(model_dir / "tokenizer.json"))
+    (model_dir / "config.json").write_text(
+        json.dumps({"id2label": {"0": "contradiction", "1": "entailment", "2": "neutral"}}),
+        encoding="utf-8",
+    )
+
+    class _DummyOrtSession:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def get_inputs(self) -> list[_FakeInput]:
+            return [_FakeInput("input_ids"), _FakeInput("attention_mask")]
+
+    monkeypatch.setattr("onnxruntime.InferenceSession", _DummyOrtSession)
+    monkeypatch.setattr(
+        "veridiff.layers.nli_onnx.check_ram_budget",
+        lambda *_a, **_kw: (_ for _ in ()).throw(MemoryError("RAM limit exceeded")),
+    )
+
+    scorer = OnnxNliScorer(model_dir=model_dir, strict_ram_guard=True)
+    with pytest.raises(MemoryError, match="RAM limit exceeded"):
+        scorer.load()
+    assert scorer.is_loaded is False

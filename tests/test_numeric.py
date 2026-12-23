@@ -331,3 +331,26 @@ def test_decades_count_nouns_invalid_dates_and_tr_context() -> None:
     empty_ev = check_numeric_consistency("Limit is 10.", "")
     assert empty_ev.mismatch_detected is True
     assert empty_ev.missing_values == ("10",)
+
+
+def test_hyphenated_durations_and_units() -> None:
+    conflict = check_numeric_consistency(
+        "It allows refunds within 30 days.",
+        "Standard plans include a 14-day refund window.",
+    )
+    assert conflict.mismatch_detected is True
+    assert conflict.conflicting_pairs == (("30 days", "14-day"),)
+    assert conflict.missing_values == ()
+
+    assert not check_numeric_consistency(
+        "Warranty is 5 years.", "Offers a 5-year warranty."
+    ).mismatch_detected
+    assert not check_numeric_consistency(
+        "Trial is 14 days.", "Starts with a 2-week trial."
+    ).mismatch_detected
+    assert not check_numeric_consistency(
+        "Limit is 10 km.", "Covers a 10-km radius."
+    ).mismatch_detected
+    assert not check_numeric_consistency(
+        "Upload is 512 MB.", "Supports 512-MB files."
+    ).mismatch_detected

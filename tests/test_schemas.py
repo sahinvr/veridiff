@@ -209,3 +209,43 @@ def test_eval_diff_report_json_roundtrip() -> None:
     )
     restored = EvalDiffReport.model_validate_json(diff.model_dump_json())
     assert restored == diff
+
+
+def test_rejects_nan_inf_and_preserves_evidence_provenance() -> None:
+    span = EvidenceSpan(
+        source_id="guide.md",
+        text="Returns are accepted within 14 days.",
+        start_char=0,
+        end_char=36,
+        page_num=1,
+        retrieval_score=1.5,
+        chunk_id="guide.md#c0",
+        section="Pricing > Refunds",
+    )
+    assert span.chunk_id == "guide.md#c0"
+    assert span.section == "Pricing > Refunds"
+
+    with pytest.raises(ValidationError):
+        EvidenceSpan(
+            source_id="guide.md",
+            text="bad score",
+            start_char=0,
+            end_char=9,
+            retrieval_score=float("inf"),
+        )
+
+    with pytest.raises(ValidationError):
+        EvalDiffReport(
+            baseline_tag="v1",
+            candidate_tag="v2",
+            total_cases=1,
+            baseline_faithfulness=0.5,
+            candidate_faithfulness=0.5,
+            delta_faithfulness=float("nan"),
+            baseline_contradiction_rate=0.0,
+            candidate_contradiction_rate=0.0,
+            delta_contradiction_rate=0.0,
+            delta_latency_ms=0.0,
+            delta_cost_usd=0.0,
+            gate_passed=True,
+        )

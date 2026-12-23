@@ -122,3 +122,35 @@ def test_end_to_end_phase_1_pipeline() -> None:
     assert set(evidence_map.keys()) == {"c1", "c2"}
     assert "14 days" in evidence_map["c1"][0].text
     assert "1.500 TL" in evidence_map["c2"][0].text
+    assert evidence_map["c1"][0].chunk_id == chunks[0].chunk_id
+
+
+def test_retrieve_nfd_camelcase_magnitudes_and_provenance() -> None:
+    chunks = (
+        SourceChunk(
+            source_id="guide.md",
+            chunk_id="guide.md#c0",
+            text="I\u0307stanbul s\u0327ubesi OpenAI ve VeridiffPro ile 1,500,000 işlem yapar.",
+            start_char=0,
+            end_char=68,
+            section="Regional > Turkey",
+        ),
+        SourceChunk(
+            source_id="guide.md",
+            chunk_id="guide.md#c1",
+            text="Ankara ofisi standart aylık raporlama sunar.",
+            start_char=69,
+            end_char=113,
+            section="Regional > Ankara",
+        ),
+    )
+    retriever = BM25Retriever(chunks)
+    spans = retriever.retrieve("İstanbul şubesi VeridiffPro 1.5M işlem", top_k=2)
+    assert len(spans) == 1
+    assert spans[0].chunk_id == "guide.md#c0"
+    assert spans[0].section == "Regional > Turkey"
+    # Verify CamelCase entity boost specifically adds score above plain lexical overlap.
+    no_entity_boost = BM25Retriever(chunks, entity_boost=0.0).retrieve(
+        "İstanbul şubesi VeridiffPro 1.5M işlem", top_k=1
+    )
+    assert spans[0].retrieval_score > no_entity_boost[0].retrieval_score

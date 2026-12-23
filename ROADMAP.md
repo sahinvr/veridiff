@@ -18,10 +18,10 @@ VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: e
 | **`v0.1.0`** | Phase 0 | Foundation & Contracts | Repo scaffold, strict Pydantic v2 schemas, `RESERVED_TEST_SEEDS` guard, `ARCHITECTURE.md`, GitHub Actions CI | — | Done | `b51c6f8` — 22 tests, ruff/mypy green |
 | **`v0.1.1`** | Phase 1 | Ingestion, Decomposition & Retrieval | `ingest.py` (text/MD/JSON/PDF), deterministic `decompose.py` (context window), `retrieve.py` (BM25 + numeric/entity boost) | — | Done | `df3b65e` — 42 tests, 92% cov, ruff/mypy green |
 | **`v0.1.2`** | Phase 2 | Layer 1 Deterministic Normalizer | `layers/numeric.py` (EN/TR numbers, dates, percentages, currencies, units + risk signal) | `eval-code-auditor` | Done | `d0b8a45` — 70 tests, 93% cov (`numeric.py` 95%), `PASS WITH NOTES` |
-| **`v0.1.3`** | Phase 3 | Layer 2 Local ONNX NLI | `layers/nli_onnx.py` (INT8 `DeBERTa-v3-small` EN + `mDeBERTa-v3-base` TR), local cache, `<500 MB` RSS RAM guard | — | Done | 79 tests, 90% cov (`nli_onnx.py` 78%); Apple Silicon EN INT8 `peak_rss=444.4 MB` (`strict_ram_guard=True`), `7.4 ms/pair`, deterministic `batch_size=1` *(optional 302.6 MB `mDeBERTa-v3-base` needs higher `max_ram_mb`)* |
+| **`v0.1.3`** | Phase 3 | Layer 2 Local ONNX NLI | `layers/nli_onnx.py` (INT8 `DeBERTa-v3-small` EN + `mDeBERTa-v3-base` TR), local cache, `<500 MB` RSS RAM guard | `eval-code-auditor` | Done | 88 tests, 93.22% cov (`nli_onnx.py` 91%); EN INT8 `peak_rss=434.1 MB` (`strict_ram_guard=True`), `7.4 ms/pair`, deterministic `batch_size=1`, `PASS` |
 | **`v0.1.4`** | Phase 4 | Decision Engine, Layer 3 & SDK | `engine.py`, optional `layers/llm_judge.py` (OFF by default), calibrated `tau_low`/`tau_high` gate, `verify()` SDK | `eval-code-auditor` | Next | — |
 | **`v0.1.5`** | Phase 5 | Local SQLite `@trace`, PII & CLI | `store.py` (`.veridiff/traces.db`), `trace.py` (`--redact-pii`), `eval.py`, `cli.py` (`verify`, `eval run`, `eval diff`, CI exit-code gate) | `eval-code-auditor` | Pending | — |
-| **`v0.1.6`** | Phase 6 | FastAPI & Split-Pane Web UI/UX | `server.py` + `static/` (`veridiff ui`, Scroll-to-Evidence, Decision Card, 3 demos, visual `Eval Diff`, Dark/Light, `j`/`k`, JSON/MD export) | — | Pending | — |
+| **`v0.1.6`** | Phase 6 | FastAPI & Split-Pane Web UI/UX | `server.py` + `static/` (`veridiff ui`, Scroll-to-Evidence, Decision Card, 3 demos, visual `Eval Diff`, Dark/Light, `j`/`k`, JSON/MD export) | `eval-code-auditor` | Pending | — |
 | **`v0.1.7`** | Phase 7 | Scientific Benchmark & Release | `RAGTruth` / `HaluEval` / 25–30 TR field benchmark, `dev`-only calibration, held-out 5-way ablation, failure taxonomy, public release & `v0.1.7` tag | `eval-code-auditor` | Pending | — |
 
 ---
@@ -32,14 +32,14 @@ Every `v0.1.N` release follows the exact same strict exit gate:
 
 1. **Atomic Scope:** Implement only the deliverables assigned to the active version; defer later versions and `v0.2.x` items.
 2. **Version Sync:** Keep `pyproject.toml`, `src/veridiff/__init__.py`, and `tests/test_schemas.py` aligned to `0.1.N`.
-3. **Quality Gates (all green):**
+3. **Quality Gates (all green, strict offline):**
    ```bash
    ruff check .
    ruff format --check .
    mypy src tests
-   pytest -v --cov=veridiff --cov-report=term-missing
+   HF_HUB_OFFLINE=1 pytest -v --cov=veridiff --cov-report=term-missing --cov-fail-under=85
    ```
-4. **Independent Audit:** On gated versions (`v0.1.2`, `v0.1.4`, `v0.1.5`, `v0.1.7`), run the read-only `eval-code-auditor` check and resolve any blocking findings.
+4. **Mandatory Per-Phase Review & Status Check:** After **every** version (`v0.1.4`–`v0.1.7` and every `v0.2.x` release), run a read-only `eval-code-auditor` review + full status check (including live smoke test when applicable) and resolve blocking/high findings **before** advancing to the next version.
 5. **Tracker Sync:** Update `ROADMAP.md` with test count, coverage percentage, hardware/benchmark proof, and audit verdict, and keep `README.md` and `ARCHITECTURE.md` status tables aligned.
 6. **Conventional Commit:** Commit with `feat(v0.1.N): ...` (or matching Conventional Commit type) before advancing to `v0.1.(N+1)`.
 

@@ -260,3 +260,38 @@ def test_ingest_file_and_ingest_sources_routing(tmp_path: Path) -> None:
     assert mixed[1].source_id == "notes.md"
     assert mixed[2] == existing
     assert mixed[3].source_id == "source-2"
+
+
+def test_ingest_hardening_guards_and_nested_fence(tmp_path: Path) -> None:
+    # Directory path rejected cleanly.
+    with pytest.raises(ValueError, match="regular file"):
+        ingest_file(tmp_path)
+
+    # Oversized file rejected cleanly.
+    big_txt = tmp_path / "big.txt"
+    big_txt.write_text("x" * 200, encoding="utf-8")
+    with pytest.raises(ValueError, match="max_file_bytes"):
+        ingest_file(big_txt, max_file_bytes=50)
+
+    # Non-UTF-8 file raises clear ValueError.
+    latin1_txt = tmp_path / "cp1254.txt"
+    latin1_txt.write_bytes("İstanbul".encode("cp1254"))
+    with pytest.raises(ValueError, match="UTF-8"):
+        ingest_file(latin1_txt)
+
+    # Nested fence with info string must NOT close an outer 4-backtick block.
+    nested_md = (
+        "# Outer\n\n"
+        "````markdown\n"
+        "```python\n"
+        "# Not a heading comment\n"
+        "print(1)\n"
+        "```\n"
+        "````\n\n"
+        "## After\n\n"
+        "Real section body.\n"
+    )
+    chunks = ingest_markdown(nested_md, source_id="nested.md")
+    sections = [c.section for c in chunks]
+    assert "Not a heading comment" not in " ".join(s or "" for s in sections)
+    assert "Outer > After" in sections

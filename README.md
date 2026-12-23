@@ -24,7 +24,7 @@ Evaluating RAG and agent outputs locally usually forces you to choose between he
 - **Zero-Docker SQLite & regression CI gate:** Thin `@trace` capture to `.veridiff/traces.db` and `eval diff` reporting faithfulness, contradiction rate, latency, cost, and `PASS -> FAIL` regressions.
 - **Scientific evaluation protocol:** Programmatically guarded `dev`/`held-out test` split isolation (`RESERVED_TEST_SEEDS`), 5-way ablation matrix on `RAGTruth` / `HaluEval` plus a separate Turkish field test set, and explicit failure taxonomy.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for full technical contracts and the 3-layer pipeline diagram, and [ROADMAP.md](ROADMAP.md) for live `v0.1.0` milestone tracking and the queued `v0.2.0` backlog.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for full technical contracts and the 3-layer pipeline diagram, and [ROADMAP.md](ROADMAP.md) for live `v0.1.x` version tracking and the queued `v0.2.x` backlog.
 
 ---
 

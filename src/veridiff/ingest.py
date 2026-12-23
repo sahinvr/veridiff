@@ -18,7 +18,31 @@ SourceInput = SourceItem | Sequence[SourceItem]
 _PARAGRAPH_BREAK_RE = re.compile(r"\n[ \t]*\n+")
 _SENTENCE_BOUNDARY_RE = re.compile(r"[.!?]+(?=[ \t\n]+)")
 _ATX_HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
-_FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+_FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
+
+DEFAULT_MAX_FILE_BYTES = 25 * 1024 * 1024
+
+
+def _validate_readable_file(path: Path, max_file_bytes: int) -> None:
+    if not path.exists():
+        raise FileNotFoundError(f"Source file not found: '{path}'.")
+    if not path.is_file():
+        raise ValueError(f"Expected a regular file path, got '{path}'.")
+    size = path.stat().st_size
+    if size > max_file_bytes:
+        raise ValueError(
+            f"File '{path}' ({size} bytes) exceeds max_file_bytes limit ({max_file_bytes} bytes)."
+        )
+
+
+def _read_utf8_text(path: Path, max_file_bytes: int) -> str:
+    _validate_readable_file(path, max_file_bytes)
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(
+            f"File '{path}' is not valid UTF-8 text. Convert it to UTF-8 before ingestion."
+        ) from exc
 
 
 def _validate_chunk_params(source_id: str, chunk_size: int, chunk_overlap: int) -> None:
@@ -251,11 +275,12 @@ def ingest_markdown(
         fence_match = _FENCE_RE.match(stripped_line)
         if fence_match is not None:
             marker = fence_match.group(1)
+            trailing = fence_match.group(2)
             if not in_fence:
                 in_fence = True
                 fence_char = marker[0]
                 fence_len = len(marker)
-            elif marker[0] == fence_char and len(marker) >= fence_len:
+            elif marker[0] == fence_char and len(marker) >= fence_len and not trailing.strip():
                 in_fence = False
                 fence_char = ""
                 fence_len = 0
@@ -308,14 +333,17 @@ def ingest_pdf(
     source_id: str | None = None,
     chunk_size: int = 600,
     chunk_overlap: int = 80,
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
 ) -> tuple[SourceChunk, ...]:
-    """Extract and chunk text from a text-based PDF using ``pypdf``."""
+    """Extract and chunk text from a text-based PDF using ``pypdf``.
+
+    Note: ``start_char`` and ``end_char`` on returned PDF chunks are page-local offsets
+    paired with 1-indexed ``page_num``.
+    """
     pdf_path = Path(path)
     sid = source_id if source_id is not None else pdf_path.name
     _validate_chunk_params(sid, chunk_size, chunk_overlap)
-
-    if not pdf_path.exists():
-        raise FileNotFoundError(f"PDF file not found: '{pdf_path}'.")
+    _validate_readable_file(pdf_path, max_file_bytes)
 
     try:
         reader = PdfReader(str(pdf_path))
@@ -428,17 +456,16 @@ def ingest_json(
     data: str | Path | Mapping[str, object] | Sequence[object],
     *,
     default_source_id: str = "chunks.json",
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
 ) -> tuple[SourceChunk, ...]:
     """Ingest chunks from a JSON file path, JSON string, mapping, or sequence."""
     payload: object
     source_id = default_source_id
 
     if isinstance(data, Path):
-        if not data.exists():
-            raise FileNotFoundError(f"JSON file not found: '{data}'.")
         source_id = data.name
         try:
-            payload = json.loads(data.read_text(encoding="utf-8"))
+            payload = json.loads(_read_utf8_text(data, max_file_bytes))
         except json.JSONDecodeError as exc:
             raise ValueError(f"Malformed JSON in '{data}': {exc}") from exc
     elif isinstance(data, str):
@@ -482,27 +509,36 @@ def ingest_file(
     *,
     chunk_size: int = 600,
     chunk_overlap: int = 80,
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
 ) -> tuple[SourceChunk, ...]:
     """Ingest a file by dispatching on its lowercase extension."""
     file_path = Path(path)
-    if not file_path.exists():
-        raise FileNotFoundError(f"Source file not found: '{file_path}'.")
+    _validate_readable_file(file_path, max_file_bytes)
 
     suffix = file_path.suffix.lower()
     if suffix == ".pdf":
-        return ingest_pdf(file_path, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+        return ingest_pdf(
+            file_path,
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+            max_file_bytes=max_file_bytes,
+        )
     if suffix in {".md", ".markdown"}:
         return ingest_markdown(
-            file_path.read_text(encoding="utf-8"),
+            _read_utf8_text(file_path, max_file_bytes),
             source_id=file_path.name,
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
         )
     if suffix == ".json":
-        return ingest_json(file_path, default_source_id=file_path.name)
+        return ingest_json(
+            file_path,
+            default_source_id=file_path.name,
+            max_file_bytes=max_file_bytes,
+        )
 
     return ingest_text(
-        file_path.read_text(encoding="utf-8"),
+        _read_utf8_text(file_path, max_file_bytes),
         source_id=file_path.name,
         chunk_size=chunk_size,
         chunk_overlap=chunk_overlap,

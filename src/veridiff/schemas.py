@@ -47,7 +47,7 @@ class RetrievalMode(StrEnum):
 
 
 class _StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 class NumericSignal(_StrictModel):
@@ -128,6 +128,8 @@ class EvidenceSpan(_StrictModel):
     end_char: int = Field(ge=0)
     page_num: int | None = Field(default=None, ge=1)
     retrieval_score: float = Field(default=0.0, ge=0.0)
+    chunk_id: str | None = None
+    section: str | None = None
 
     @model_validator(mode="after")
     def _validate_char_bounds(self) -> EvidenceSpan:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import json
 import os
+import re
 import resource
 import sys
 import warnings
@@ -25,6 +26,22 @@ from veridiff.constants import (
 from veridiff.schemas import EvidenceSpan, LanguageProfile, NliProbabilities
 
 _REQUIRED_LABELS = ("entailment", "neutral", "contradiction")
+
+# Unresolved pronouns / demonstratives that justify prepending context_prefix into NLI hypothesis.
+_ANAPHORA_RE = re.compile(
+    r"(?<![a-zçğıöşü])(?:"
+    r"it|its|they|their|them|he|his|she|her|this|that|these|those|"
+    r"bu|şu|bunlar|şunlar|onlar|bunun|onun"
+    r")(?![a-zçğıöşü])"
+    r"|^(?:o)(?![a-zçğıöşü])",
+    re.UNICODE,
+)
+
+
+def _needs_context(claim_text: str) -> bool:
+    """Return True when ``claim_text`` contains unresolved pronouns or demonstratives."""
+    lowered = claim_text.strip().replace("İ", "i").lower().replace("\u0307", "")
+    return _ANAPHORA_RE.search(lowered) is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,21 +114,15 @@ def _resolve_from_model_dir(spec: ModelSpec, model_dir: Path) -> ResolvedModelFi
     )
 
 
-def resolve_model_files(
+def _download_from_hub(
     spec: ModelSpec,
+    target_dir: Path,
     *,
-    cache_dir: Path | None = None,
-    model_dir: Path | None = None,
-    local_files_only: bool = False,
+    local_files_only: bool,
 ) -> ResolvedModelFiles:
-    """Resolve ONNX model, tokenizer, and config paths locally or via Hugging Face Hub."""
-    if model_dir is not None:
-        return _resolve_from_model_dir(spec, model_dir)
-
     from huggingface_hub import hf_hub_download
     from huggingface_hub.errors import EntryNotFoundError, LocalEntryNotFoundError
 
-    target_dir = cache_dir if cache_dir is not None else default_cache_dir()
     if not local_files_only:
         target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -144,9 +155,14 @@ def resolve_model_files(
             local_files_only=local_files_only,
         )
     except (EntryNotFoundError, LocalEntryNotFoundError) as exc:
+        if local_files_only:
+            raise FileNotFoundError(
+                f"Model '{spec.repo_id}' is not available in cache '{target_dir}' "
+                "with local_files_only=True."
+            ) from exc
         raise FileNotFoundError(
-            f"Model '{spec.repo_id}' is not available in cache '{target_dir}' "
-            "with local_files_only=True."
+            f"Required files for model '{spec.repo_id}' could not be retrieved "
+            "from Hugging Face Hub."
         ) from exc
 
     return ResolvedModelFiles(
@@ -157,10 +173,43 @@ def resolve_model_files(
     )
 
 
-def is_model_cached(spec: ModelSpec, *, cache_dir: Path | None = None) -> bool:
-    """Return True if all required files for ``spec`` are already cached locally."""
+def resolve_model_files(
+    spec: ModelSpec,
+    *,
+    cache_dir: Path | None = None,
+    model_dir: Path | None = None,
+    local_files_only: bool = False,
+) -> ResolvedModelFiles:
+    """Resolve model files cache-first so cached models never make outbound HTTP requests."""
+    if model_dir is not None:
+        return _resolve_from_model_dir(spec, model_dir)
+
+    target_dir = cache_dir if cache_dir is not None else default_cache_dir()
+
+    # Always check the local cache first to honor the zero-network-once-cached contract.
     try:
-        resolve_model_files(spec, cache_dir=cache_dir, local_files_only=True)
+        return _download_from_hub(spec, target_dir, local_files_only=True)
+    except FileNotFoundError:
+        if local_files_only:
+            raise
+
+    return _download_from_hub(spec, target_dir, local_files_only=False)
+
+
+def is_model_cached(
+    spec: ModelSpec,
+    *,
+    cache_dir: Path | None = None,
+    model_dir: Path | None = None,
+) -> bool:
+    """Return True if all required files for ``spec`` are already available locally."""
+    try:
+        resolve_model_files(
+            spec,
+            cache_dir=cache_dir,
+            model_dir=model_dir,
+            local_files_only=True,
+        )
     except FileNotFoundError:
         return False
     return True
@@ -182,12 +231,20 @@ def parse_label_mapping(config_path: Path) -> tuple[int, int, int]:
                 idx = int(key)
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"Invalid id2label key '{key}' in '{config_path}'.") from exc
+            if idx < 0:
+                raise ValueError(f"Label index must be >= 0, got {idx} in '{config_path}'.")
             label_to_idx[value.strip().lower()] = idx
-    elif isinstance(raw.get("label2id"), Mapping):
+
+    # Fall back to label2id when id2label is absent or does not contain all 3 required labels.
+    if not all(name in label_to_idx for name in _REQUIRED_LABELS) and isinstance(
+        raw.get("label2id"), Mapping
+    ):
         label2id = raw["label2id"]
         for key, value in label2id.items():
             if not isinstance(key, str) or isinstance(value, bool) or not isinstance(value, int):
                 continue
+            if value < 0:
+                raise ValueError(f"Label index must be >= 0, got {value} in '{config_path}'.")
             label_to_idx[key.strip().lower()] = value
 
     missing = [name for name in _REQUIRED_LABELS if name not in label_to_idx]
@@ -213,6 +270,14 @@ def logits_to_nli_probabilities(
     arr = np.asarray(logits, dtype=np.float64)
     if arr.ndim != 1 or arr.shape[0] < 3:
         raise ValueError(f"Expected 1D logits array with >= 3 classes, got shape {arr.shape}.")
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("Logits must contain only finite values.")
+
+    for idx in label_indices:
+        if idx < 0 or idx >= arr.shape[0]:
+            raise ValueError(
+                f"Label index {idx} is out of bounds for logits length {arr.shape[0]}."
+            )
 
     shifted = arr - float(np.max(arr))
     exp_vals = np.exp(shifted)
@@ -262,8 +327,10 @@ def _resolve_pad_token(tokenizer: Any, config_path: Path) -> tuple[int, str]:
         cfg = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         cfg = {}
-    if isinstance(cfg, Mapping) and isinstance(cfg.get("pad_token_id"), int):
-        pad_id = cfg["pad_token_id"]
+    if isinstance(cfg, Mapping):
+        raw_pad_id = cfg.get("pad_token_id")
+        if isinstance(raw_pad_id, int) and not isinstance(raw_pad_id, bool):
+            pad_id = raw_pad_id
 
     for candidate in ("[PAD]", "<pad>"):
         tok_id = tokenizer.token_to_id(candidate)
@@ -277,7 +344,12 @@ def _resolve_pad_token(tokenizer: Any, config_path: Path) -> tuple[int, str]:
 
 
 class OnnxNliScorer:
-    """CPU-only quantized INT8 ONNX Runtime NLI scorer with lazy loading and RAM guard."""
+    """CPU-only quantized INT8 ONNX Runtime NLI scorer with lazy loading and RAM guard.
+
+    Note: ``score_pairs`` defaults to ``batch_size=1`` because dynamic INT8 activation
+    quantization computes per-batch scales across mixed inputs. Callers sharing one
+    scorer instance across threads (e.g. FastAPI) should serialize inference calls.
+    """
 
     def __init__(
         self,
@@ -333,7 +405,7 @@ class OnnxNliScorer:
         )
 
     def load(self) -> None:
-        """Lazily load tokenizer, label mapping, and CPU ONNX Runtime session."""
+        """Lazily load session, tokenizer, and label map while honoring RAM budget guards."""
         if self.is_loaded:
             return
 
@@ -357,23 +429,31 @@ class OnnxNliScorer:
         sess_options.intra_op_num_threads = min(self._num_threads, os.cpu_count() or 2)
         sess_options.inter_op_num_threads = 1
 
-        session = ort.InferenceSession(
+        session: Any = ort.InferenceSession(
             str(files.model_path),
             sess_options=sess_options,
             providers=["CPUExecutionProvider"],
         )
         gc.collect()
 
-        tokenizer = Tokenizer.from_file(str(files.tokenizer_path))
+        tokenizer: Any = Tokenizer.from_file(str(files.tokenizer_path))
         tokenizer.enable_truncation(max_length=self._max_length)
         pad_id, pad_token = _resolve_pad_token(tokenizer, files.config_path)
         tokenizer.enable_padding(pad_id=pad_id, pad_token=pad_token)
+
+        try:
+            check_ram_budget(self._max_ram_mb, strict=self._strict_ram_guard)
+        except MemoryError:
+            # Release local references before propagating so is_loaded stays False cleanly.
+            del session
+            del tokenizer
+            gc.collect()
+            raise
 
         self._tokenizer = tokenizer
         self._session = session
         self._label_indices = label_indices
         self._input_names = frozenset(inp.name for inp in session.get_inputs())
-        check_ram_budget(self._max_ram_mb, strict=self._strict_ram_guard)
 
     def score_pairs(
         self,
@@ -429,27 +509,48 @@ class OnnxNliScorer:
         """Score a single ``(premise, hypothesis)`` pair."""
         return self.score_pairs(((premise, hypothesis),), batch_size=1)[0]
 
+    def score_claim_spans(
+        self,
+        claim_text: str,
+        evidence_spans: Sequence[EvidenceSpan] | Sequence[str],
+        *,
+        context_prefix: str | None = None,
+        use_context: bool | None = None,
+    ) -> tuple[NliProbabilities, ...]:
+        """Score a claim against every evidence span, injecting context selectively."""
+        if not evidence_spans:
+            return ()
+
+        clean_claim = claim_text.strip()
+        should_use_context = use_context if use_context is not None else _needs_context(clean_claim)
+        if should_use_context and context_prefix and context_prefix.strip():
+            hypothesis = f"{context_prefix.strip()} {clean_claim}"
+        else:
+            hypothesis = clean_claim
+
+        pairs = [
+            (item.text if isinstance(item, EvidenceSpan) else item, hypothesis)
+            for item in evidence_spans
+        ]
+        return self.score_pairs(pairs)
+
     def score_claim(
         self,
         claim_text: str,
         evidence_spans: Sequence[EvidenceSpan] | Sequence[str],
         *,
         context_prefix: str | None = None,
+        use_context: bool | None = None,
     ) -> tuple[NliProbabilities | None, int | None]:
         """Score a claim against evidence spans and return the most decisive span result."""
-        if not evidence_spans:
-            return None, None
-
-        hypothesis = (
-            f"{context_prefix.strip()} {claim_text.strip()}"
-            if context_prefix and context_prefix.strip()
-            else claim_text
+        all_probs = self.score_claim_spans(
+            claim_text,
+            evidence_spans,
+            context_prefix=context_prefix,
+            use_context=use_context,
         )
-        pairs = [
-            (item.text if isinstance(item, EvidenceSpan) else item, hypothesis)
-            for item in evidence_spans
-        ]
-        all_probs = self.score_pairs(pairs)
+        if not all_probs:
+            return None, None
 
         best_idx = 0
         best_decisive = -1.0
