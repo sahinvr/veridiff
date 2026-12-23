@@ -12,6 +12,12 @@ from veridiff.ingest import (
     ingest_sources,
     ingest_text,
 )
+from veridiff.layers import (
+    NormalizedQuantity,
+    QuantityKind,
+    check_numeric_consistency,
+    extract_quantities,
+)
 from veridiff.retrieve import BM25Retriever, retrieve_evidence
 from veridiff.schemas import (
     CaseRegression,
@@ -45,7 +51,9 @@ __all__ = [
     "LanguageProfile",
     "LayerSignals",
     "NliProbabilities",
+    "NormalizedQuantity",
     "NumericSignal",
+    "QuantityKind",
     "RetrievalMode",
     "SourceChunk",
     "Verdict",
@@ -53,7 +61,9 @@ __all__ = [
     "VerificationReport",
     "__version__",
     "assert_not_reserved_seed",
+    "check_numeric_consistency",
     "decompose_claims",
+    "extract_quantities",
     "ingest_file",
     "ingest_json",
     "ingest_markdown",
