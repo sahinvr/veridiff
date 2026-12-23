@@ -26,6 +26,7 @@ from veridiff.engine import (
     decide_claim_verdict,
 )
 from veridiff.ingest import ingest_text
+from veridiff.layers.llm_judge import LlmJudgeProtocol
 from veridiff.layers.nli_onnx import _needs_context, get_peak_rss_mb
 from veridiff.layers.numeric import check_numeric_consistency
 from veridiff.retrieve import BM25Retriever
@@ -36,7 +37,9 @@ from veridiff.schemas import (
     VerificationConfig,
 )
 
-ModeName = Literal["bm25_only", "layer1_only", "layer2_only", "local_hybrid", "full_hybrid"]
+ModeName = Literal[
+    "bm25_only", "layer1_only", "layer2_only", "local_hybrid", "full_hybrid", "llm_only"
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +103,23 @@ class ModeResult:
     cost_is_projected: bool
     response_predictions: tuple[ResponsePrediction, ...]
     claim_predictions: tuple[ClaimPrediction, ...]
+    input_tokens: int = 0
+    output_tokens: int = 0
+    actual_total_cost_usd: float = 0.0
+
+
+def _judge_to_probs(verdict: Verdict, confidence: float) -> tuple[int, float, int, float]:
+    conf = max(0.0, min(1.0, float(confidence)))
+    pred_h = 1 if verdict is Verdict.CONTRADICTED else 0
+    if verdict is Verdict.CONTRADICTED:
+        prob_h = conf
+    elif verdict is Verdict.SUPPORTED:
+        prob_h = 1.0 - conf
+    else:
+        prob_h = 0.5 * conf
+    strict_pred = 0 if verdict is Verdict.SUPPORTED else 1
+    strict_prob = (1.0 - conf) if verdict is Verdict.SUPPORTED else conf
+    return pred_h, prob_h, strict_pred, strict_prob
 
 
 def _aggregate_verdict(verdicts: Sequence[Verdict]) -> Verdict:
@@ -118,6 +138,7 @@ def evaluate_mode(
     mode: ModeName,
     dataset_name: str,
     nli_scorer: NliScorerProtocol | None = None,
+    llm_judge: LlmJudgeProtocol | None = None,
     language: LanguageProfile = LanguageProfile.EN,
     tau_low: float | None = None,
     tau_high: float | None = None,
@@ -145,6 +166,9 @@ def evaluate_mode(
     resp_latencies: list[float] = []
     total_claims = 0
     escalated_claims = 0
+    total_input_tokens = 0
+    total_output_tokens = 0
+    total_actual_cost_usd = 0.0
 
     for case in cases:
         t0 = time.perf_counter()
@@ -205,6 +229,34 @@ def evaluate_mode(
                 )
                 escalated = False
                 gate_reason = "layer1_only"
+            elif mode == "llm_only":
+                if llm_judge is None:
+                    raise ValueError("Mode 'llm_only' requires an llm_judge.")
+                if spans:
+                    span_texts = tuple(s.text for s in spans)
+                    judge_dec = llm_judge.judge(
+                        claim.text,
+                        span_texts,
+                        context_prefix=claim.context_prefix,
+                    )
+                    verdict = judge_dec.verdict
+                    pred_h, prob_h, strict_pred, strict_prob = _judge_to_probs(
+                        verdict, judge_dec.confidence
+                    )
+                    total_input_tokens += judge_dec.input_tokens
+                    total_output_tokens += judge_dec.output_tokens
+                    total_actual_cost_usd += judge_dec.estimated_cost_usd
+                    escalated = True
+                    gate_reason = "llm_only"
+                    evidence_text = span_texts[0]
+                else:
+                    verdict = Verdict.UNSUPPORTED
+                    pred_h = 0
+                    prob_h = 0.15
+                    strict_pred = 1
+                    strict_prob = 0.65
+                    escalated = False
+                    gate_reason = "no_evidence"
             else:
                 if nli_scorer is None:
                     raise ValueError(f"Mode '{mode}' requires an nli_scorer.")
@@ -227,24 +279,41 @@ def evaluate_mode(
                 escalated = decision.should_escalate if mode == "full_hybrid" else False
                 gate_reason = decision.reason
 
-                # Strict grounding triage operating point (flags any non-SUPPORTED claim).
-                strict_pred = 0 if verdict is Verdict.SUPPORTED else 1
-                if best_nli is not None:
-                    strict_prob = max(0.0, min(1.0, 1.0 - best_nli.entailment))
-                    if mode != "layer2_only" and numeric.conflicting_pairs:
-                        strict_prob = max(strict_prob, 0.85)
-                    if _has_conflicting_spans(span_probs, eff_tau_low):
-                        strict_prob = max(strict_prob, 0.55)
+                if mode == "full_hybrid" and escalated and llm_judge is not None and span_inputs:
+                    judge_dec = llm_judge.judge(
+                        claim.text,
+                        span_inputs,
+                        context_prefix=claim.context_prefix,
+                        numeric_note=numeric.note,
+                        nli_probs=best_nli,
+                    )
+                    verdict = judge_dec.verdict
+                    pred_h, prob_h, strict_pred, strict_prob = _judge_to_probs(
+                        verdict, judge_dec.confidence
+                    )
+                    total_input_tokens += judge_dec.input_tokens
+                    total_output_tokens += judge_dec.output_tokens
+                    total_actual_cost_usd += judge_dec.estimated_cost_usd
+                    gate_reason = f"llm_escalated:{decision.reason}"
                 else:
-                    strict_prob = 0.65
+                    # Strict grounding triage operating point (flags any non-SUPPORTED claim).
+                    strict_pred = 0 if verdict is Verdict.SUPPORTED else 1
+                    if best_nli is not None:
+                        strict_prob = max(0.0, min(1.0, 1.0 - best_nli.entailment))
+                        if mode != "layer2_only" and numeric.conflicting_pairs:
+                            strict_prob = max(strict_prob, 0.85)
+                        if _has_conflicting_spans(span_probs, eff_tau_low):
+                            strict_prob = max(strict_prob, 0.55)
+                    else:
+                        strict_prob = 0.65
 
-                # Primary balanced operating point (contradiction + Layer 1 numeric conflict).
-                has_num_conflict = (mode != "layer2_only") and bool(numeric.conflicting_pairs)
-                pred_h = 1 if (verdict is Verdict.CONTRADICTED or has_num_conflict) else 0
-                if best_nli is not None:
-                    prob_h = max(best_nli.contradiction, 0.85 if has_num_conflict else 0.0)
-                else:
-                    prob_h = 0.85 if has_num_conflict else 0.15
+                    # Primary balanced operating point (contradiction + Layer 1 numeric conflict).
+                    has_num_conflict = (mode != "layer2_only") and bool(numeric.conflicting_pairs)
+                    pred_h = 1 if (verdict is Verdict.CONTRADICTED or has_num_conflict) else 0
+                    if best_nli is not None:
+                        prob_h = max(best_nli.contradiction, 0.85 if has_num_conflict else 0.0)
+                    else:
+                        prob_h = 0.85 if has_num_conflict else 0.15
 
             clat_ms = (time.perf_counter() - ct0) * 1000.0
             total_claims += 1
@@ -336,7 +405,18 @@ def evaluate_mode(
             verdict_acc = round(correct / len(labeled), 6)
 
     esc_rate = (escalated_claims / total_claims) if total_claims > 0 else 0.0
-    cost_1k = estimate_cost_per_1k_claims(esc_rate) if mode == "full_hybrid" else 0.0
+    is_live_llm = mode in {"full_hybrid", "llm_only"} and llm_judge is not None
+    if is_live_llm:
+        cost_1k = (
+            round((total_actual_cost_usd / total_claims) * 1000.0, 4) if total_claims > 0 else 0.0
+        )
+        cost_is_projected = False
+    elif mode == "full_hybrid":
+        cost_1k = estimate_cost_per_1k_claims(esc_rate)
+        cost_is_projected = True
+    else:
+        cost_1k = 0.0
+        cost_is_projected = False
 
     return ModeResult(
         mode=mode,
@@ -353,9 +433,12 @@ def evaluate_mode(
         peak_ram_mb=round(get_peak_rss_mb(), 2),
         escalation_rate=round(esc_rate, 6),
         cost_per_1k_claims_usd=cost_1k,
-        cost_is_projected=(mode == "full_hybrid"),
+        cost_is_projected=cost_is_projected,
         response_predictions=tuple(resp_preds),
         claim_predictions=tuple(claim_preds),
+        input_tokens=total_input_tokens,
+        output_tokens=total_output_tokens,
+        actual_total_cost_usd=round(total_actual_cost_usd, 8),
     )
 
 

@@ -4,10 +4,10 @@ VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: e
 
 ## Active Status
 
-- **Current version:** `v0.1.9`
-- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7`, `v0.1.8`, `v0.1.9`
-- **Next:** `v0.1.10` (Live Layer 3 LLM Judge Pareto evaluation — Item C, plus decoupling temperature scaling from decision-gate thresholds)
-- **Target completion for `v0.1` cycle:** `v0.1.10` (public GitHub release after user approval; repo stays **Private** until then)
+- **Current version:** `v0.1.10`
+- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7`, `v0.1.8`, `v0.1.9`, `v0.1.10`
+- **Next:** `v0.2.0` (Optional post-`v0.1` enhancements; repo stays **Private** until user approves Public release)
+- **Target completion for `v0.1` cycle:** `v0.1.10` (ready for user review & public-release decision)
 
 ---
 
@@ -24,8 +24,8 @@ VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: e
 | **`v0.1.6`** | Phase 6 | FastAPI & Split-Pane Web UI/UX | `server.py` + `static/` (`veridiff ui`, Scroll-to-Evidence, Decision Card, 3 demos, visual `Eval Diff`, Dark/Light, `j`/`k`, JSON/MD export) | `eval-code-auditor` | Done | `82a6234` — 126 tests, 92.28% cov; live browser verified (`Peak RSS=434–456 MB`, 0 JS/CSP/network errors); CI `✓`; `PASS` |
 | **`v0.1.7`** | Phase 7 | Scientific Benchmark & Release | `RAGTruth` / `HaluEval` / 28-case TR field benchmark, `dev`-only calibration, held-out 5-way ablation, failure taxonomy, `dev`-validated `ingest`/`engine` refinements | `eval-code-auditor` | Done | `343d004` — 133 tests, 92.31% cov, `mypy --strict` across 37 files; `RAGTruth test` `local_hybrid` Resp MF1 `0.643` / AUROC `0.674`; `HaluEval` MF1 `0.729` / AUROC `0.739`; EN standalone RSS `454.1 MB` (`<500 MB`); `PASS WITH NOTES` |
 | **`v0.1.8`** | Phase 7b | Pre-Release Hardening Patch | Security `Origin` guard & pre-parse `413` cap, XOR `ExportMarkdownRequest`, async text upload decode, SQLite `?mode=ro` + sidecar `0o600` on reopen, short-QA claim preservation, strict `ingest_markdown` wrapper check, IPv6 URL brackets, Markdown `\n` escaping, benchmark harness & CI `mypy` alignment | `eval-code-auditor` | Done | `56170a4` — 141 tests, 92.79% cov (`server.py` 91%, `store.py` 96%, `decompose.py` 94%); no-`pyarrow` CI check OK; `PASS WITH NOTES` |
-| **`v0.1.9`** | Phase 7c | Calibration, Accuracy & Showcase | `en_accurate` (`Xenova/deberta-v3-base-tasksource-nli`, `onnx/model_quantized.onnx`), context-scoped `numeric.py`, `T=2.5` EN temperature scaling, disjoint `tr_dev_12.jsonl` TR calibration (`tau=0.10/0.35`), `README.md` UI screenshots, clean-venv wheel smoke test | `eval-code-auditor` | Done | 145 tests, 93.02% cov (`numeric.py` 96%, `nli_onnx.py` 92%, `schemas.py` 99%, `server.py` 91%); wheel OK (`veridiff-0.1.9-py3-none-any.whl`, `90,446 B`); no-`pyarrow` CI OK; `PASS WITH NOTES` |
-| **`v0.1.10`** | Phase 7d | Live L3 Pareto & Gate Decoupling | Item C live Layer 3 LLM Judge Pareto benchmark (Ollama / Gemini / OpenAI env key), decouple temperature-scaled ECE confidence from decision-gate thresholds, and audit P2/P3 notes (`VerificationConfig` profile defaults guard, typed `for_profile`, `app.js` offline guard, remove unused `EN_MNLI_FEVER_ANLI_SPEC`, refresh UI screenshot version badge) | `eval-code-auditor` | Planned | Deferred until LLM endpoint/key is configured |
+| **`v0.1.9`** | Phase 7c | Calibration, Accuracy & Showcase | `en_accurate` (`Xenova/deberta-v3-base-tasksource-nli`, `onnx/model_quantized.onnx`), context-scoped `numeric.py`, `T=2.5` EN temperature scaling, disjoint `tr_dev_12.jsonl` TR calibration (`tau=0.10/0.35`), `README.md` UI screenshots, clean-venv wheel smoke test | `eval-code-auditor` | Done | `52a50c8` — 145 tests, 93.02% cov (`numeric.py` 96%, `nli_onnx.py` 92%, `schemas.py` 99%, `server.py` 91%); wheel OK (`veridiff-0.1.9-py3-none-any.whl`, `90,446 B`); no-`pyarrow` CI OK; `PASS WITH NOTES` |
+| **`v0.1.10`** | Phase 7d | Live L3 Pareto & Gate Calibration | Live `gemini-2.5-flash` Layer 3 Pareto (`tr_field_28` + `halueval_test`, `194` cached calls, `thinkingBudget=0`, `429`/`503` retry backoff), re-calibrated `en` `tau=0.35/0.50 @ T=2.5`, `VerificationConfig` auto-profile defaults, typed `for_profile`, `app.js` offline guard, removed unused `EN_MNLI_FEVER_ANLI_SPEC`, refreshed `v0.1.10` UI screenshots | `eval-code-auditor` | Done | 146 tests, 92.83% cov (`llm_judge.py` 93%, `schemas.py` 98%, `nli_onnx.py` 92%, `numeric.py` 96%); wheel OK (`veridiff-0.1.10-py3-none-any.whl`, `92,467 B`); no-`pyarrow` CI OK; `PASS WITH NOTES` (0 P1 / 0 P2) |
 
 ---
 
@@ -68,6 +68,17 @@ Full held-out results and failure taxonomy are published in [benchmarks/results/
 - **Item D (`tr_field_28`):** Calibrated `multilingual` defaults (`tau=0.10/0.35`) on disjoint `benchmarks/data/tr_dev_12.jsonl`; `tr_field_28` 3-class accuracy jumped `0.536 → 0.821` and `layer2_only` P/R moved `0.00/0.00 → 1.00/0.24`. Standalone TR RSS: `715.7 MB`.
 - **Item E (Temperature scaling + showcase + packaging):** EN `T=2.5` reduced `RAGTruth test` Resp ECE `0.344 → 0.188` and Claim ECE `0.174 → 0.114` (trade-off: fixed `tau_high=0.75` raised gray-zone escalation to `36.0%` on RAGTruth and `38.4%` on HaluEval — queued for decoupling in `v0.1.10`). Embedded 2 UI screenshots in `docs/assets/` and verified clean-venv wheel install (`veridiff-0.1.9-py3-none-any.whl`).
 - **Comparability note:** `v0.1.8` added deterministic `case_id` sorting before stratified sampling and fixed short-QA claim preservation (`RAGTruth test`: `1,080 → 1,156` claims; `HaluEval test`: `145 → 151` claims), so `v0.1.7` and `v0.1.9` `HaluEval` samples differ (`bm25_only` AUROC `0.314 → 0.133`). Full report: [benchmarks/results/v0.1.9_benchmark_report.md](benchmarks/results/v0.1.9_benchmark_report.md).
+
+---
+
+## `v0.1.10` Live Layer 3 Pareto & Gate Calibration Outcomes
+
+- **Live Layer 3 (`gemini-2.5-flash`, `thinkingBudget=0`, `$0.30/1M` in, `$2.50/1M` out, `194` matched live cached calls):**
+  - `tr_field_28` (28 cases, Turkish): `full_hybrid` (`esc=32.1%`, `$0.0735/1k`) saved **60.1%** vs `llm_only` (`$0.1844/1k`) while lifting `local_hybrid` AUROC `0.880 → 0.952`, Strict MF1 `0.886 → 0.963`, and 3-class accuracy **`0.821 → 0.964`** (beating `llm_only`'s `0.893`).
+  - `halueval_test` (150 cases): `full_hybrid` (`esc=10.6%`, `$0.0206/1k`) saved **88.8%** vs `llm_only` (`$0.1834/1k`) while lifting AUROC `0.540 → 0.598` and Strict MF1 `0.478 → 0.539`; `local_hybrid_accurate` achieved **95.6%** of `llm_only` Macro-F1 (`0.615` vs `0.643`) at `$0.0000`.
+- **Re-calibrated `en` gate (`DEFAULT_TAU_HIGH = 0.50 @ T=2.5`):** On `ragtruth_test_150`, escalation dropped **`36.0% → 17.0%`** (`$0.0158*/1k`), `local_hybrid` Resp Macro-F1 jumped **`0.619 → 0.697`** (`+7.7 pp` unrounded vs `v0.1.9`, `+5.4 pp` vs `v0.1.7`), and Recall lifted `0.48 → 0.69` while preserving Resp ECE `0.188` and Claim ECE `0.114`.
+- **Audit P2/P3 closures:** Direct `VerificationConfig(language=...)` applies profile defaults automatically while preserving explicit overrides & historical JSON; `for_profile()` now uses explicit typed kwargs; `app.js` `runVerify()` checks offline model cache; removed unused `EN_MNLI_FEVER_ANLI_SPEC`; refreshed `docs/assets/*.png` with `v0.1.10` badge; `strict_ram_guard=True` verified on all three standalone RSS probes (`en=419.9 MB`, `en_accurate=503.7 MB`, `multilingual=696.5 MB`).
+- **Scope note:** Free-tier Gemini RPM throttling slowed `ragtruth_test_30` live calls to `<1 req/min` after `201` cached calls, so `ragtruth_test_150` reports updated local metrics plus projected escalation cost. Full report: [benchmarks/results/v0.1.10_live_l3_report.md](benchmarks/results/v0.1.10_live_l3_report.md).
 
 ---
 

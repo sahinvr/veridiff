@@ -82,11 +82,6 @@ EN_TASKSOURCE_NLI_SPEC = ModelSpec(
     onnx_filename="onnx/model_quantized.onnx",
     fallback_onnx_filename="onnx/model_quantized.onnx",
 )
-EN_MNLI_FEVER_ANLI_SPEC = ModelSpec(
-    repo_id="Xenova/DeBERTa-v3-base-mnli-fever-anli",
-    onnx_filename="onnx/model_quantized.onnx",
-    fallback_onnx_filename="onnx/model_quantized.onnx",
-)
 
 
 def get_model_spec(language: LanguageProfile) -> ModelSpec:

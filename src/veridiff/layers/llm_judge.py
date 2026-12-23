@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -34,6 +35,8 @@ _PHONE_RE = re.compile(
 )
 _CARD_OR_ID_RE = re.compile(r"(?<!\d)(?:\d{4}[-\s]?){3}\d{4}(?!\d)|\b\d{11}\b")
 _CODE_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*\n?(.*?)\n?\s*```\s*$", re.DOTALL | re.IGNORECASE)
+_RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 503, 504})
+_MAX_RETRY_DELAY_S = 60.0
 
 _SYSTEM_PROMPT = (
     "You are a strict factual verification judge. Given a claim and source evidence excerpts, "
@@ -66,6 +69,8 @@ class LlmJudgeConfig:
     max_tokens: int = 256
     cost_per_1k_input_tokens: float = 0.0
     cost_per_1k_output_tokens: float = 0.0
+    max_retries: int = 0
+    retry_backoff_s: float = 1.0
 
     def __post_init__(self) -> None:
         if not self.model or not self.model.strip():
@@ -83,6 +88,10 @@ class LlmJudgeConfig:
             or self.cost_per_1k_output_tokens < 0.0
         ):
             raise ValueError("cost_per_1k_output_tokens must be finite and >= 0.")
+        if isinstance(self.max_retries, bool) or self.max_retries < 0:
+            raise ValueError(f"max_retries must be >= 0, got {self.max_retries}.")
+        if not math.isfinite(self.retry_backoff_s) or self.retry_backoff_s <= 0.0:
+            raise ValueError(f"retry_backoff_s must be finite and > 0, got {self.retry_backoff_s}.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,14 +284,17 @@ class HttpLlmJudge:
             url = f"{self._base_url}/models/{gemini_model}:generateContent"
             if self._api_key:
                 headers["x-goog-api-key"] = self._api_key
+            gen_cfg: dict[str, object] = {
+                "temperature": self._config.temperature,
+                "maxOutputTokens": self._config.max_tokens,
+                "responseMimeType": "application/json",
+            }
+            if "2.5" in gemini_model:
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
             body = {
                 "systemInstruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
                 "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                "generationConfig": {
-                    "temperature": self._config.temperature,
-                    "maxOutputTokens": self._config.max_tokens,
-                    "responseMimeType": "application/json",
-                },
+                "generationConfig": gen_cfg,
             }
             return url, headers, body
 
@@ -388,19 +400,51 @@ class HttpLlmJudge:
         )
         url, headers, body = self._build_request(user_prompt)
 
-        try:
-            response = self._client.post(
-                url,
-                headers=headers,
-                json=body,
-                timeout=self._config.timeout_s,
-            )
-        except httpx.HTTPError as exc:
-            raise RuntimeError(
-                f"LLM Judge request failed for provider '{self._config.provider.value}' "
-                f"({type(exc).__name__})."
-            ) from None
+        response: httpx.Response | None = None
+        for attempt in range(self._config.max_retries + 1):
+            try:
+                response = self._client.post(
+                    url,
+                    headers=headers,
+                    json=body,
+                    timeout=self._config.timeout_s,
+                )
+            except (httpx.TimeoutException, httpx.ConnectError) as exc:
+                if attempt < self._config.max_retries:
+                    delay = min(
+                        _MAX_RETRY_DELAY_S,
+                        self._config.retry_backoff_s * (2**attempt),
+                    )
+                    time.sleep(delay)
+                    continue
+                raise RuntimeError(
+                    f"LLM Judge request failed for provider '{self._config.provider.value}' "
+                    f"({type(exc).__name__})."
+                ) from None
+            except httpx.HTTPError as exc:
+                raise RuntimeError(
+                    f"LLM Judge request failed for provider '{self._config.provider.value}' "
+                    f"({type(exc).__name__})."
+                ) from None
 
+            if (
+                response.status_code in _RETRYABLE_STATUS_CODES
+                and attempt < self._config.max_retries
+            ):
+                retry_after_raw = response.headers.get("retry-after")
+                delay = self._config.retry_backoff_s * (2**attempt)
+                if retry_after_raw is not None:
+                    try:
+                        parsed_delay = float(retry_after_raw.strip())
+                    except ValueError:
+                        parsed_delay = -1.0
+                    if math.isfinite(parsed_delay) and parsed_delay > 0.0:
+                        delay = parsed_delay
+                time.sleep(min(_MAX_RETRY_DELAY_S, delay))
+                continue
+            break
+
+        assert response is not None
         if response.status_code >= 400:
             raise RuntimeError(
                 f"LLM Judge request returned HTTP {response.status_code} "

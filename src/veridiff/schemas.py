@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import uuid4
@@ -186,6 +186,29 @@ class VerificationConfig(_StrictModel):
     redact_pii: bool = False
     max_ram_mb: int = Field(default=DEFAULT_MAX_RAM_MB, ge=128)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _apply_profile_defaults(cls, data: object) -> object:
+        if not isinstance(data, Mapping):
+            return data
+        raw_lang = data.get("language")
+        if raw_lang is None:
+            return data
+        try:
+            lang = (
+                raw_lang
+                if isinstance(raw_lang, LanguageProfile)
+                else LanguageProfile(str(raw_lang))
+            )
+        except ValueError:
+            return data
+        updated = dict(data)
+        defaults = cls._profile_defaults(lang)
+        for key, value in defaults.items():
+            if key not in updated:
+                updated[key] = value
+        return updated
+
     @model_validator(mode="after")
     def _validate_thresholds(self) -> VerificationConfig:
         if self.tau_low >= self.tau_high:
@@ -194,38 +217,56 @@ class VerificationConfig(_StrictModel):
             )
         return self
 
-    @classmethod
-    def for_profile(
-        cls,
-        language: LanguageProfile,
-        **overrides: object,
-    ) -> VerificationConfig:
-        """Build a ``VerificationConfig`` using dev-calibrated defaults for ``language``."""
+    @staticmethod
+    def _profile_defaults(language: LanguageProfile) -> dict[str, object]:
         if language is LanguageProfile.EN_ACCURATE:
-            defaults: dict[str, object] = {
-                "language": language,
+            return {
                 "tau_low": DEFAULT_EN_ACCURATE_TAU_LOW,
                 "tau_high": DEFAULT_EN_ACCURATE_TAU_HIGH,
                 "max_ram_mb": DEFAULT_EN_ACCURATE_MAX_RAM_MB,
             }
-        elif language is LanguageProfile.MULTILINGUAL:
-            defaults = {
-                "language": language,
+        if language is LanguageProfile.MULTILINGUAL:
+            return {
                 "tau_low": DEFAULT_MULTI_TAU_LOW,
                 "tau_high": DEFAULT_MULTI_TAU_HIGH,
                 "max_ram_mb": DEFAULT_MULTI_MAX_RAM_MB,
             }
-        else:
-            defaults = {
-                "language": language,
-                "tau_low": DEFAULT_TAU_LOW,
-                "tau_high": DEFAULT_TAU_HIGH,
-                "max_ram_mb": DEFAULT_MAX_RAM_MB,
-            }
+        return {
+            "tau_low": DEFAULT_TAU_LOW,
+            "tau_high": DEFAULT_TAU_HIGH,
+            "max_ram_mb": DEFAULT_MAX_RAM_MB,
+        }
+
+    @classmethod
+    def for_profile(
+        cls,
+        language: LanguageProfile,
+        *,
+        decompose_mode: DecomposeMode | None = None,
+        retrieval_mode: RetrievalMode | None = None,
+        top_k: int | None = None,
+        tau_low: float | None = None,
+        tau_high: float | None = None,
+        enable_llm_judge: bool | None = None,
+        redact_pii: bool | None = None,
+        max_ram_mb: int | None = None,
+    ) -> VerificationConfig:
+        """Build a ``VerificationConfig`` using dev-calibrated defaults for ``language``."""
+        payload: dict[str, object] = {"language": language, **cls._profile_defaults(language)}
+        overrides: dict[str, object] = {
+            "decompose_mode": decompose_mode,
+            "retrieval_mode": retrieval_mode,
+            "top_k": top_k,
+            "tau_low": tau_low,
+            "tau_high": tau_high,
+            "enable_llm_judge": enable_llm_judge,
+            "redact_pii": redact_pii,
+            "max_ram_mb": max_ram_mb,
+        }
         for key, value in overrides.items():
             if value is not None:
-                defaults[key] = value
-        return cls.model_validate(defaults)
+                payload[key] = value
+        return cls.model_validate(payload)
 
 
 class VerificationReport(_StrictModel):

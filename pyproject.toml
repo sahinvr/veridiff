@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "veridiff"
-version = "0.1.9"
+version = "0.1.10"
 description = "Local-first hybrid hallucination verification and regression eval diff engine."
 readme = "README.md"
 license = { text = "MIT" }

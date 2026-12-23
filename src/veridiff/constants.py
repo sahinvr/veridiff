@@ -6,7 +6,7 @@ from typing import Final
 
 RESERVED_TEST_SEEDS: Final[frozenset[int]] = frozenset({42, 43, 44, 45})
 DEFAULT_TAU_LOW: Final[float] = 0.35
-DEFAULT_TAU_HIGH: Final[float] = 0.75
+DEFAULT_TAU_HIGH: Final[float] = 0.50
 DEFAULT_EN_TEMPERATURE: Final[float] = 2.5
 DEFAULT_EN_ACCURATE_TAU_LOW: Final[float] = 0.20
 DEFAULT_EN_ACCURATE_TAU_HIGH: Final[float] = 0.45

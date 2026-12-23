@@ -24,7 +24,7 @@ from veridiff import (
 
 
 def test_package_version() -> None:
-    assert __version__ == "0.1.9"
+    assert __version__ == "0.1.10"
 
 
 def test_verification_config_privacy_and_local_defaults() -> None:
@@ -40,7 +40,21 @@ def test_verification_config_privacy_and_local_defaults() -> None:
 
 def test_verification_config_for_profile_defaults_and_overrides() -> None:
     en = VerificationConfig.for_profile(LanguageProfile.EN)
-    assert (en.tau_low, en.tau_high, en.max_ram_mb) == (0.35, 0.75, 500)
+    assert (en.tau_low, en.tau_high, en.max_ram_mb) == (0.35, 0.50, 500)
+
+    # Direct constructor applies profile defaults when omitted, yet preserves explicit values.
+    direct_acc = VerificationConfig(language=LanguageProfile.EN_ACCURATE)
+    assert (direct_acc.tau_low, direct_acc.tau_high, direct_acc.max_ram_mb) == (0.20, 0.45, 700)
+    direct_multi = VerificationConfig(language=LanguageProfile.MULTILINGUAL)
+    assert (direct_multi.tau_low, direct_multi.tau_high, direct_multi.max_ram_mb) == (
+        0.10,
+        0.35,
+        900,
+    )
+    historical = VerificationConfig.model_validate_json(
+        '{"language":"en_accurate","tau_low":0.35,"tau_high":0.75,"max_ram_mb":500}'
+    )
+    assert (historical.tau_low, historical.tau_high, historical.max_ram_mb) == (0.35, 0.75, 500)
 
     acc = VerificationConfig.for_profile(LanguageProfile.EN_ACCURATE)
     assert (acc.tau_low, acc.tau_high, acc.max_ram_mb) == (0.20, 0.45, 700)

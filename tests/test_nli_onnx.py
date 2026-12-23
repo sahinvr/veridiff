@@ -94,7 +94,7 @@ def test_get_model_spec_for_en_and_multilingual() -> None:
     assert en.onnx_filename == "onnx/model_int8.onnx"
     assert en.fallback_onnx_filename == "onnx/model_quantized.onnx"
 
-    assert get_profile_defaults(LanguageProfile.EN) == (0.35, 0.75, 2.5)
+    assert get_profile_defaults(LanguageProfile.EN) == (0.35, 0.50, 2.5)
     assert get_profile_defaults(LanguageProfile.EN_ACCURATE) == (0.20, 0.45, 1.0)
     assert get_profile_defaults(LanguageProfile.MULTILINGUAL) == (0.10, 0.35, 1.0)
 

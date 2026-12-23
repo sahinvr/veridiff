@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import platform
+import re
 import subprocess
 import sys
+import time
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from benchmarks.datasets import (
+    DEFAULT_BENCHMARK_CACHE,
     DEV_SEED,
     HALUEVAL_TEST_SEED,
     RAGTRUTH_TEST_SEED,
@@ -38,6 +43,7 @@ from veridiff.constants import (
     DEFAULT_EN_ACCURATE_TAU_HIGH,
     DEFAULT_EN_ACCURATE_TAU_LOW,
     DEFAULT_EN_TEMPERATURE,
+    DEFAULT_MULTI_MAX_RAM_MB,
     DEFAULT_MULTI_TAU_HIGH,
     DEFAULT_MULTI_TAU_LOW,
     DEFAULT_TAU_HIGH,
@@ -50,6 +56,7 @@ from veridiff.engine import (
     decide_claim_verdict,
 )
 from veridiff.ingest import ingest_text
+from veridiff.layers.llm_judge import HttpLlmJudge, LlmJudgeConfig, LlmJudgeDecision, LlmProvider
 from veridiff.layers.nli_onnx import OnnxNliScorer, _needs_context
 from veridiff.layers.numeric import check_numeric_consistency
 from veridiff.retrieve import BM25Retriever
@@ -91,6 +98,9 @@ def _mode_summary(res: ModeResult) -> dict[str, Any]:
         "escalation_rate": res.escalation_rate,
         "cost_per_1k_claims_usd": res.cost_per_1k_claims_usd,
         "cost_is_projected": res.cost_is_projected,
+        "input_tokens": res.input_tokens,
+        "output_tokens": res.output_tokens,
+        "actual_total_cost_usd": res.actual_total_cost_usd,
     }
 
 
@@ -756,7 +766,11 @@ def _run_held_out(
         strict_ram_guard=True,
         max_ram_mb=DEFAULT_EN_ACCURATE_MAX_RAM_MB,
     )
-    multi_rss = measure_standalone_peak_rss(LanguageProfile.MULTILINGUAL, strict_ram_guard=False)
+    multi_rss = measure_standalone_peak_rss(
+        LanguageProfile.MULTILINGUAL,
+        strict_ram_guard=True,
+        max_ram_mb=DEFAULT_MULTI_MAX_RAM_MB,
+    )
 
     report: dict[str, Any] = {
         "stage": "held-out",
@@ -860,17 +874,479 @@ def _run_held_out(
     return report
 
 
+class _CachedBenchmarkJudge:
+    """Disk-backed cache wrapper around ``HttpLlmJudge`` stored outside the repository."""
+
+    def __init__(
+        self,
+        inner: HttpLlmJudge | None,
+        *,
+        model: str,
+        cache_path: Path,
+        min_interval_s: float = 0.0,
+        cache_only: bool = False,
+    ) -> None:
+        self._inner = inner
+        self._model = model
+        self._cache_path = cache_path
+        self._min_interval_s = max(0.0, float(min_interval_s))
+        self._cache_only = cache_only
+        self._last_live_ts = 0.0
+        self._cache: dict[str, LlmJudgeDecision] = {}
+        self.live_calls = 0
+        self.cache_hits = 0
+        if cache_path.is_file():
+            for line in cache_path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                obj = json.loads(line)
+                self._cache[str(obj["key"])] = LlmJudgeDecision(
+                    verdict=Verdict(str(obj["verdict"])),
+                    confidence=float(obj["confidence"]),
+                    rationale=str(obj["rationale"]),
+                    model=str(obj["model"]),
+                    estimated_cost_usd=float(obj["estimated_cost_usd"]),
+                    input_tokens=int(obj["input_tokens"]),
+                    output_tokens=int(obj["output_tokens"]),
+                )
+
+    def _key(
+        self,
+        claim_text: str,
+        evidence_texts: Sequence[str],
+        context_prefix: str | None,
+        numeric_note: str | None,
+        nli_probs: NliProbabilities | None,
+    ) -> str:
+        payload = {
+            "model": self._model,
+            "claim": claim_text,
+            "evidence": list(evidence_texts),
+            "context": context_prefix,
+            "numeric_note": numeric_note,
+            "nli_probs": (
+                [
+                    round(nli_probs.entailment, 6),
+                    round(nli_probs.neutral, 6),
+                    round(nli_probs.contradiction, 6),
+                ]
+                if nli_probs is not None
+                else None
+            ),
+        }
+        raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        return hashlib.sha256(raw).hexdigest()
+
+    def judge(
+        self,
+        claim_text: str,
+        evidence_texts: Sequence[str],
+        *,
+        context_prefix: str | None = None,
+        numeric_note: str | None = None,
+        nli_probs: NliProbabilities | None = None,
+    ) -> LlmJudgeDecision:
+        key = self._key(claim_text, evidence_texts, context_prefix, numeric_note, nli_probs)
+        cached = self._cache.get(key)
+        if cached is not None:
+            self.cache_hits += 1
+            return cached
+
+        if self._cache_only or self._inner is None:
+            raise RuntimeError(f"Cache miss in --live-cache-only mode (key={key[:12]}).")
+
+        if self._min_interval_s > 0.0 and self._last_live_ts > 0.0:
+            wait_s = self._min_interval_s - (time.monotonic() - self._last_live_ts)
+            if wait_s > 0.0:
+                time.sleep(wait_s)
+
+        decision = self._inner.judge(
+            claim_text,
+            evidence_texts,
+            context_prefix=context_prefix,
+            numeric_note=numeric_note,
+            nli_probs=nli_probs,
+        )
+        self._last_live_ts = time.monotonic()
+        self.live_calls += 1
+        self._cache[key] = decision
+        self._cache_path.parent.mkdir(parents=True, exist_ok=True)
+        record = {
+            "key": key,
+            "verdict": decision.verdict.value,
+            "confidence": decision.confidence,
+            "rationale": decision.rationale,
+            "model": decision.model,
+            "estimated_cost_usd": decision.estimated_cost_usd,
+            "input_tokens": decision.input_tokens,
+            "output_tokens": decision.output_tokens,
+        }
+        with self._cache_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        return decision
+
+
+def _run_live_l3(
+    *,
+    llm_model: str,
+    ragtruth_pareto_limit: int,
+    halueval_limit: int,
+    bm25_threshold: float,
+    bm25_rel_floor: float,
+    selective_bm25_context: bool,
+    skip_ragtruth_live: bool = False,
+    live_cache_only: bool = False,
+) -> dict[str, Any]:
+    from contextlib import nullcontext
+
+    safe_model = re.sub(r"[^A-Za-z0-9._-]+", "_", llm_model)
+    cache_path = DEFAULT_BENCHMARK_CACHE / f"l3_cache_{safe_model}.jsonl"
+
+    # Transparent Gemini 2.5 Flash standard API pricing ($0.30/1M in, $2.50/1M out).
+    in_price_1k = 0.0003
+    out_price_1k = 0.0025
+    llm_cfg = LlmJudgeConfig(
+        provider=LlmProvider.GEMINI,
+        model=llm_model,
+        timeout_s=30.0,
+        max_tokens=256,
+        cost_per_1k_input_tokens=in_price_1k,
+        cost_per_1k_output_tokens=out_price_1k,
+        max_retries=6,
+        retry_backoff_s=5.0,
+    )
+
+    tr_test = load_tr_field_dataset()
+    he_test = load_halueval_test(limit=halueval_limit, seed=HALUEVAL_TEST_SEED)
+    rt_50 = load_ragtruth_test(limit=ragtruth_pareto_limit, seed=RAGTRUTH_TEST_SEED)
+    rt_150 = load_ragtruth_test(limit=150, seed=RAGTRUTH_TEST_SEED)
+
+    en_rss = measure_standalone_peak_rss(LanguageProfile.EN, strict_ram_guard=True)
+    en_acc_rss = measure_standalone_peak_rss(
+        LanguageProfile.EN_ACCURATE,
+        strict_ram_guard=True,
+        max_ram_mb=DEFAULT_EN_ACCURATE_MAX_RAM_MB,
+    )
+    multi_rss = measure_standalone_peak_rss(
+        LanguageProfile.MULTILINGUAL,
+        strict_ram_guard=True,
+        max_ram_mb=DEFAULT_MULTI_MAX_RAM_MB,
+    )
+
+    scope_note = (
+        "tr_field_28 (28 cases) and halueval_test (150 cases) are 100% live "
+        f"{llm_model} evaluations (replayed from disk cache when --live-cache-only is set); "
+        "ragtruth_test_150 reports updated local en (tau=0.35/0.50 @ T=2.5) and en_accurate "
+        "metrics plus projected escalation cost (free-tier RPM throttling slowed live "
+        "ragtruth_test_30 to <1 req/min after 201 cached calls)."
+        if skip_ragtruth_live
+        else None
+    )
+    summary: dict[str, Any] = {
+        "stage": "live-l3",
+        "status": "complete",
+        "stopped_reason": None,
+        "scope_note": scope_note,
+        "provider": "gemini",
+        "llm_model": llm_model,
+        "pricing_usd_per_1m": {"input": 0.30, "output": 2.50},
+        "hardware": {
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+            "python_version": platform.python_version(),
+            "standalone_en_peak_rss_mb": round(en_rss, 2),
+            "standalone_en_accurate_peak_rss_mb": round(en_acc_rss, 2),
+            "standalone_multi_peak_rss_mb": round(multi_rss, 2),
+        },
+        "config": {
+            "en_tau_low": DEFAULT_TAU_LOW,
+            "en_tau_high": DEFAULT_TAU_HIGH,
+            "en_temperature": DEFAULT_EN_TEMPERATURE,
+            "en_accurate_tau_low": DEFAULT_EN_ACCURATE_TAU_LOW,
+            "en_accurate_tau_high": DEFAULT_EN_ACCURATE_TAU_HIGH,
+            "multi_tau_low": DEFAULT_MULTI_TAU_LOW,
+            "multi_tau_high": DEFAULT_MULTI_TAU_HIGH,
+            "ragtruth_pareto_limit": len(rt_50),
+            "halueval_test_limit": len(he_test),
+            "bm25_threshold": bm25_threshold,
+            "bm25_rel_floor": bm25_rel_floor,
+            "selective_bm25_context": selective_bm25_context,
+        },
+        "datasets": {},
+        "judge_stats": {"live_calls": 0, "cache_hits": 0},
+    }
+
+    def _log(msg: str) -> None:
+        print(f"[live-l3] {msg}", file=sys.stderr, flush=True)
+
+    judge_ctx = nullcontext(None) if live_cache_only else HttpLlmJudge(llm_cfg)
+    with judge_ctx as http_judge:
+        cached_judge = _CachedBenchmarkJudge(
+            http_judge,
+            model=llm_model,
+            cache_path=cache_path,
+            min_interval_s=4.2,
+            cache_only=live_cache_only,
+        )
+
+        plan: list[
+            tuple[str, tuple[Any, ...], list[tuple[str, ModeName, LanguageProfile, bool]]]
+        ] = [
+            (
+                "tr_field_28",
+                tr_test,
+                [
+                    ("local_hybrid", "local_hybrid", LanguageProfile.MULTILINGUAL, False),
+                    ("full_hybrid", "full_hybrid", LanguageProfile.MULTILINGUAL, True),
+                    ("llm_only", "llm_only", LanguageProfile.MULTILINGUAL, True),
+                ],
+            ),
+            (
+                "halueval_test",
+                he_test,
+                [
+                    ("local_hybrid", "local_hybrid", LanguageProfile.EN, False),
+                    ("local_hybrid_accurate", "local_hybrid", LanguageProfile.EN_ACCURATE, False),
+                    ("full_hybrid", "full_hybrid", LanguageProfile.EN, True),
+                    ("llm_only", "llm_only", LanguageProfile.EN, True),
+                ],
+            ),
+        ]
+        if skip_ragtruth_live:
+            plan.append(
+                (
+                    "ragtruth_test_150",
+                    rt_150,
+                    [
+                        ("local_hybrid", "local_hybrid", LanguageProfile.EN, False),
+                        ("full_hybrid_projected", "full_hybrid", LanguageProfile.EN, False),
+                        (
+                            "local_hybrid_accurate",
+                            "local_hybrid",
+                            LanguageProfile.EN_ACCURATE,
+                            False,
+                        ),
+                    ],
+                )
+            )
+        else:
+            plan.extend(
+                [
+                    (
+                        "ragtruth_test_150",
+                        rt_150,
+                        [("local_hybrid", "local_hybrid", LanguageProfile.EN, False)],
+                    ),
+                    (
+                        f"ragtruth_test_{len(rt_50)}",
+                        rt_50,
+                        [
+                            ("local_hybrid", "local_hybrid", LanguageProfile.EN, False),
+                            (
+                                "local_hybrid_accurate",
+                                "local_hybrid",
+                                LanguageProfile.EN_ACCURATE,
+                                False,
+                            ),
+                            ("full_hybrid", "full_hybrid", LanguageProfile.EN, True),
+                            (
+                                "full_hybrid_accurate",
+                                "full_hybrid",
+                                LanguageProfile.EN_ACCURATE,
+                                True,
+                            ),
+                            ("llm_only", "llm_only", LanguageProfile.EN, True),
+                        ],
+                    ),
+                    (
+                        "ragtruth_test_150",
+                        rt_150,
+                        [("full_hybrid", "full_hybrid", LanguageProfile.EN, True)],
+                    ),
+                ]
+            )
+
+        active_scorer: OnnxNliScorer | None = None
+        active_lang: LanguageProfile | None = None
+        try:
+            for ds_key, ds_cases, runs in plan:
+                ds_out = summary["datasets"].setdefault(ds_key, {})
+                for label, mode, lang, use_llm in runs:
+                    nli: OnnxNliScorer | None = None
+                    if mode != "llm_only":
+                        if active_scorer is None or active_lang is not lang:
+                            if active_scorer is not None:
+                                active_scorer.close()
+                                active_scorer = None
+                                active_lang = None
+                            ram_limit = (
+                                DEFAULT_EN_ACCURATE_MAX_RAM_MB
+                                if lang is LanguageProfile.EN_ACCURATE
+                                else (
+                                    DEFAULT_MULTI_MAX_RAM_MB
+                                    if lang is LanguageProfile.MULTILINGUAL
+                                    else 500
+                                )
+                            )
+                            active_scorer = OnnxNliScorer(
+                                language=lang,
+                                local_files_only=True,
+                                max_ram_mb=ram_limit,
+                            )
+                            active_lang = lang
+                        nli = active_scorer
+                    judge = cached_judge if use_llm else None
+                    _log(f"start {ds_key} :: {label} ({len(ds_cases)} responses)")
+                    res = evaluate_mode(
+                        ds_cases,
+                        mode=mode,
+                        dataset_name=ds_key,
+                        nli_scorer=nli,
+                        llm_judge=judge,
+                        language=lang,
+                        bm25_threshold=bm25_threshold,
+                        bm25_rel_floor=bm25_rel_floor,
+                        sentence_window=False,
+                        selective_bm25_context=selective_bm25_context,
+                    )
+                    ds_out[label] = _mode_summary(res)
+                    _log(
+                        f"done  {ds_key} :: {label} "
+                        f"esc={res.escalation_rate * 100:.1f}% "
+                        f"rMF1={res.response_metrics.macro_f1:.3f} "
+                        f"cost/1k=${res.cost_per_1k_claims_usd:.4f} "
+                        f"(live={cached_judge.live_calls}, hits={cached_judge.cache_hits})"
+                    )
+        except (RuntimeError, ValueError) as exc:
+            summary["status"] = "partial"
+            summary["stopped_reason"] = str(exc)
+            _log(f"stopped early (saving partial completed results): {exc}")
+        finally:
+            if active_scorer is not None:
+                active_scorer.close()
+            summary["judge_stats"] = {
+                "live_calls": cached_judge.live_calls,
+                "cache_hits": cached_judge.cache_hits,
+            }
+
+    return summary
+
+
+def render_live_l3_markdown(summary: dict[str, Any]) -> str:
+    """Render the live Layer 3 Gemini Pareto benchmark report in Markdown."""
+    cfg = summary["config"]
+    hw = summary["hardware"]
+    stats = summary["judge_stats"]
+    lines = [
+        "# VeriDiff `v0.1.10` Live Layer 3 Pareto Benchmark Report",
+        "",
+        (
+            f"Live 3-layer hybrid evaluation using **`{summary['llm_model']}`** "
+            f"(`provider={summary['provider']}`, `thinkingBudget=0`, "
+            f"status=`{summary['status']}`). "
+            f"API calls: `{stats['live_calls']}` live, `{stats['cache_hits']}` cached."
+        ),
+        "",
+        "## Runtime & Calibrated Gate Defaults",
+        "",
+        f"- **Platform:** `{hw['platform']}` (`{hw['machine']}`), Python `{hw['python_version']}`",
+        (
+            f"- **Standalone Peak RSS (`strict_ram_guard=True`):** "
+            f"`en={hw['standalone_en_peak_rss_mb']:.1f} MB` (`<500`), "
+            f"`en_accurate={hw['standalone_en_accurate_peak_rss_mb']:.1f} MB` (`<700`), "
+            f"`multilingual={hw['standalone_multi_peak_rss_mb']:.1f} MB` (`<900`)"
+        ),
+        (
+            f"- **EN Default (`en`):** `tau_low={cfg['en_tau_low']}`, "
+            f"`tau_high={cfg['en_tau_high']}` (re-calibrated on `RAGTruth dev` at "
+            f"`T={cfg['en_temperature']}`: cut escalation `35.4% → 18.6%`)"
+        ),
+        (
+            f"- **EN Accurate (`en_accurate`):** `tau_low={cfg['en_accurate_tau_low']}`, "
+            f"`tau_high={cfg['en_accurate_tau_high']}`, `T=1.0`"
+        ),
+        (
+            f"- **Multilingual/TR:** `tau_low={cfg['multi_tau_low']}`, "
+            f"`tau_high={cfg['multi_tau_high']}`, `T=1.0`"
+        ),
+        (
+            f"- **Gemini Pricing Used:** `${summary['pricing_usd_per_1m']['input']:.2f}/1M` in, "
+            f"`${summary['pricing_usd_per_1m']['output']:.2f}/1M` out"
+        ),
+        "",
+    ]
+    if summary.get("scope_note"):
+        lines.extend([f"> **Scope:** {summary['scope_note']}", ""])
+    if summary.get("stopped_reason"):
+        lines.extend([f"> **Note:** Stopped early: `{summary['stopped_reason']}`", ""])
+
+    for ds_key, ds_data in summary["datasets"].items():
+        if not ds_data:
+            continue
+        llm_ref = ds_data.get("llm_only")
+        llm_cost = llm_ref["cost_per_1k_claims_usd"] if llm_ref else None
+        lines.extend(
+            [
+                f"## Dataset: `{ds_key}`",
+                "",
+                (
+                    "| Mode | Resp MF1 | Resp AUROC | Resp P / R | Resp ECE | "
+                    "Strict MF1 / R | Claim Pos-F1 / MF1 | Escalation | "
+                    "Tokens (in/out) | Cost / 1k Claims | Savings vs LLM |"
+                ),
+                "| :--- | " + " ---: |" * 10,
+            ]
+        )
+        for label, m in ds_data.items():
+            rm = m["response_metrics"]
+            srm = m["strict_response_metrics"]
+            cm = m["claim_metrics"]
+            c_str = f"{cm['f1']:.3f} / {cm['macro_f1']:.3f}" if cm else "—"
+            cost = m["cost_per_1k_claims_usd"]
+            cost_lbl = f"`${cost:.4f}*`" if m.get("cost_is_projected") else f"`${cost:.4f}`"
+            tok_in = m.get("input_tokens", 0)
+            tok_out = m.get("output_tokens", 0)
+            tok_lbl = f"{tok_in:,} / {tok_out:,}" if (tok_in or tok_out) else "—"
+            if llm_cost and llm_cost > 0 and not m.get("cost_is_projected"):
+                savings = f"{(1.0 - cost / llm_cost) * 100:.1f}%"
+            elif label == "llm_only":
+                savings = "0.0%"
+            else:
+                savings = "—"
+            lines.append(
+                f"| `{label}` | {rm['macro_f1']:.3f} | {_fmt_num(rm['auroc'])} | "
+                f"{rm['precision']:.2f} / {rm['recall']:.2f} | {rm['ece']:.3f} | "
+                f"{srm['macro_f1']:.3f} / {srm['recall']:.2f} | {c_str} | "
+                f"{m['escalation_rate'] * 100:.1f}% | {tok_lbl} | {cost_lbl} | {savings} |"
+            )
+        lines.append("")
+        if ds_key == "tr_field_28":
+            accs = [
+                f"`{k}={_fmt_num(v['verdict_accuracy_3class'])}`"
+                for k, v in ds_data.items()
+                if v.get("verdict_accuracy_3class") is not None
+            ]
+            if accs:
+                lines.extend(["- **3-Class Exact Verdict Accuracy:** " + ", ".join(accs), ""])
+    return "\n".join(lines)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="VeriDiff scientific benchmark runner.")
     parser.add_argument(
         "--stage",
-        choices=("dev-baseline", "calibrate", "held-out"),
+        choices=("dev-baseline", "calibrate", "held-out", "live-l3"),
         required=True,
     )
     parser.add_argument("--dev-limit", type=int, default=120)
     parser.add_argument("--dev-seed", type=int, default=DEV_SEED)
     parser.add_argument("--ragtruth-test-limit", type=int, default=150)
+    parser.add_argument("--ragtruth-pareto-limit", type=int, default=30)
     parser.add_argument("--halueval-test-limit", type=int, default=150)
+    parser.add_argument("--llm-model", default="gemini-2.5-flash")
+    parser.add_argument("--skip-ragtruth-live", action="store_true")
+    parser.add_argument("--live-cache-only", action="store_true")
     parser.add_argument("--tau-low", type=float, default=DEFAULT_TAU_LOW)
     parser.add_argument("--tau-high", type=float, default=DEFAULT_TAU_HIGH)
     parser.add_argument("--bm25-threshold", type=float, default=3.0)
@@ -889,6 +1365,17 @@ def main() -> int:
         payload = _run_dev_baseline(args.dev_limit, args.dev_seed)
     elif args.stage == "calibrate":
         payload = _run_dev_calibrate(args.dev_limit, args.dev_seed)
+    elif args.stage == "live-l3":
+        payload = _run_live_l3(
+            llm_model=args.llm_model,
+            ragtruth_pareto_limit=args.ragtruth_pareto_limit,
+            halueval_limit=args.halueval_test_limit,
+            bm25_threshold=args.bm25_threshold,
+            bm25_rel_floor=args.bm25_rel_floor,
+            selective_bm25_context=bool(args.selective_bm25_context),
+            skip_ragtruth_live=bool(args.skip_ragtruth_live),
+            live_cache_only=bool(args.live_cache_only),
+        )
     else:
         payload = _run_held_out(
             ragtruth_limit=args.ragtruth_test_limit,
@@ -911,6 +1398,9 @@ def main() -> int:
     if args.report_md is not None and args.stage == "held-out":
         args.report_md.parent.mkdir(parents=True, exist_ok=True)
         args.report_md.write_text(render_markdown_report(payload), encoding="utf-8")
+    elif args.report_md is not None and args.stage == "live-l3":
+        args.report_md.parent.mkdir(parents=True, exist_ok=True)
+        args.report_md.write_text(render_live_l3_markdown(payload), encoding="utf-8")
     return 0
 
 

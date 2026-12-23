@@ -315,3 +315,60 @@ def test_http_errors_non_json_and_gemini_models_prefix() -> None:
     assert "/models/models/" not in seen_urls[0]
     assert "/models/gemini-2.5-flash:generateContent" in seen_urls[0]
     nj_client.close()
+
+
+def test_gemini_thinking_budget_and_retry_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr("veridiff.layers.llm_judge.time.sleep", sleeps.append)
+
+    calls: list[dict[str, object]] = []
+
+    def flaky_handler(request: httpx.Request) -> httpx.Response:
+        calls.append(json.loads(request.content.decode("utf-8")))
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "2"}, text="rate limited")
+        if len(calls) == 2:
+            return httpx.Response(503, text="temporarily unavailable")
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": (
+                                        '{"verdict": "CONTRADICTED", "confidence": 0.95, '
+                                        '"rationale": "Mismatch."}'
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 20},
+            },
+        )
+
+    cfg = LlmJudgeConfig(
+        provider=LlmProvider.GEMINI,
+        model="gemini-2.5-flash",
+        api_key="AIza-test",
+        max_retries=3,
+        retry_backoff_s=0.5,
+    )
+    client = httpx.Client(transport=httpx.MockTransport(flaky_handler))
+    dec = HttpLlmJudge(cfg, client=client).judge("30 days", ["14 days"])
+    client.close()
+
+    assert dec.verdict is Verdict.CONTRADICTED
+    assert len(calls) == 3
+    assert sleeps == [2.0, 1.0]
+    gen_cfg = calls[0]["generationConfig"]
+    assert isinstance(gen_cfg, dict)
+    assert gen_cfg["thinkingConfig"] == {"thinkingBudget": 0}
+
+    with pytest.raises(ValueError, match="max_retries"):
+        LlmJudgeConfig(max_retries=-1)
+    with pytest.raises(ValueError, match="retry_backoff_s"):
+        LlmJudgeConfig(retry_backoff_s=0.0)

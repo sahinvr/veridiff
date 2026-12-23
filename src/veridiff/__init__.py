@@ -85,7 +85,7 @@ from veridiff.store import (
 )
 from veridiff.trace import redact_report_pii, trace
 
-__version__ = "0.1.9"
+__version__ = "0.1.10"
 
 __all__ = [
     "EN_TASKSOURCE_NLI_SPEC",
