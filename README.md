@@ -1,0 +1,64 @@
+# VeriDiff
+
+[![CI](https://github.com/sahinvr/veridiff/actions/workflows/ci.yml/badge.svg)](https://github.com/sahinvr/veridiff/actions/workflows/ci.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-0f766e.svg)](LICENSE)
+[![Code Style: Ruff](https://img.shields.io/badge/linter-ruff-d7ff64?logo=ruff&logoColor=black)](https://docs.astral.sh/ruff/)
+[![Type Checked: Mypy Strict](https://img.shields.io/badge/mypy-strict-2563eb)](https://mypy-lang.org/)
+
+**Local-first, zero-Docker, 3-layer hybrid hallucination verification and regression `eval diff` engine.**
+
+> Status: **v0.1.0-dev** — Phase 0 (repo scaffold, strict Pydantic v2 contracts, architecture docs, and CI) is complete.
+
+---
+
+## Why VeriDiff?
+
+Evaluating RAG and agent outputs locally usually forces you to choose between heavy Docker/Postgres stacks or stitching together separate tools for tracing, NLI verification, and regression testing. **VeriDiff** keeps everything in one lightweight Python package:
+
+- **Ultra-lightweight ONNX Runtime default:** Targets `<500 MB` peak RSS RAM on CPU with zero mandatory PyTorch dependency (PyTorch remains optional via `.[torch]`).
+- **3-layer hybrid verification:**
+  1. **Layer 1 (Deterministic, 0 ms, $0):** EN/TR number, date, percentage, currency, and unit normalization emitting risk signals.
+  2. **Layer 2 (Quantized ONNX NLI, CPU):** Fast local entailment/contradiction scoring (`Xenova/nli-deberta-v3-small` for EN; `Xenova/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7` for multilingual/TR).
+  3. **Layer 3 (Optional selective LLM Judge):** **OFF by default**; escalates only ambiguous gray-zone claims when explicitly enabled.
+- **Zero-Docker SQLite & regression CI gate:** Thin `@trace` capture to `.veridiff/traces.db` and `eval diff` reporting faithfulness, contradiction rate, latency, cost, and `PASS -> FAIL` regressions.
+- **Scientific evaluation protocol:** Programmatically guarded `dev`/`held-out test` split isolation (`RESERVED_TEST_SEEDS`), 5-way ablation matrix on `RAGTruth` / `HaluEval` plus a separate Turkish field test set, and explicit failure taxonomy.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for full technical contracts and the 3-layer pipeline diagram.
+
+---
+
+## Development Setup
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+pip install -e ".[dev]"
+
+ruff check .
+ruff format --check .
+mypy src tests
+pytest -v
+```
+
+---
+
+## 8-Phase Roadmap
+
+| Phase | Milestone | Status |
+| :--- | :--- | :--- |
+| **Phase 0** | Repo scaffold, strict schemas, leakage guards, architecture docs, CI | Completed |
+| **Phase 1** | Input ingestion (text/MD/JSON/PDF), claim splitter, BM25 retriever | Planned |
+| **Phase 2** | Layer 1 EN/TR numeric, date, and unit normalizer | Planned |
+| **Phase 3** | Layer 2 quantized ONNX NLI (EN + multilingual/TR) & RAM guard | Planned |
+| **Phase 4** | 3-layer decision engine, optional Layer 3 LLM judge, `verify()` SDK | Planned |
+| **Phase 5** | Local SQLite `@trace`, `--redact-pii`, CLI `eval diff` & CI exit gate | Planned |
+| **Phase 6** | FastAPI + embedded Split-Pane Web UI/UX | Planned |
+| **Phase 7** | `RAGTruth` / `HaluEval` / TR benchmark, 5-way ablation, failure taxonomy | Planned |
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
