@@ -67,9 +67,9 @@ All contracts use immutable, strict Pydantic v2 models (`extra="forbid"`, `froze
    - *(Reference)* LLM-as-a-Judge only (Pareto cost vs accuracy baseline)
 5. **Honest Failure Taxonomy & CI Discipline:** Errors are categorized (multi-hop reasoning, pronoun/context loss, Turkish NLI limits, numeric rounding/unit ambiguity). Every phase gate requires passing `ruff`, `mypy --strict`, and deterministic offline `pytest`.
 
-## `v0.1.x` Sequential Versions (`v0.1.0` → `v0.1.11`)
+## `v0.1.x` Sequential Versions (`v0.1.0` → `v0.1.12`)
 
-> Live commit hashes, test/coverage proof, and the queued `v0.2.x` backlog (starting after `v0.1.11`) are tracked in [ROADMAP.md](ROADMAP.md).
+> Live commit hashes, test/coverage proof, and the queued `v0.2.x` backlog (starting after `v0.1.12`) are tracked in [ROADMAP.md](ROADMAP.md).
 
 | Version | Scope | Status | Audit Gate |
 | :--- | :--- | :--- | :--- |
@@ -83,5 +83,6 @@ All contracts use immutable, strict Pydantic v2 models (`extra="forbid"`, `froze
 | **`v0.1.7`** | RAGTruth / HaluEval / TR benchmark, 5-way ablation, failure analysis, public release | Done | `eval-code-auditor` (`PASS WITH NOTES`) |
 | **`v0.1.8`** | Pre-release hardening: Origin/413 guards, SQLite `?mode=ro`, short-QA claims, CI alignment | Done | `eval-code-auditor` (`PASS WITH NOTES`) |
 | **`v0.1.9`** | `en_accurate` Tasksource-NLI profile, context-scoped numeric check, temperature scaling, TR calibration, README UI screenshots | Done | `eval-code-auditor` (`PASS WITH NOTES`) |
-| **`v0.1.10`** | Live `gemini-2.5-flash` Layer 3 Pareto evaluation (`Item C`), re-calibrated `en` gate (`0.35/0.50 @ T=2.5`), audit P2/P3 polish & `v0.1.10` UI screenshots | Done | `eval-code-auditor` (`PASS WITH NOTES`, 0 P1 / 0 P2) |
+| **`v0.1.10`** | Live `gemini-2.5-flash` Layer 3 Pareto evaluation, re-calibrated `en` gate (`0.35/0.50 @ T=2.5`), profile auto-defaults & UI polish | Done | `eval-code-auditor` (`PASS WITH NOTES`, 0 P1 / 0 P2) |
 | **`v0.1.11`** | `eval diff` `expected_verdict` & `shared_ids` delta fixes, finite-bounds gate, expanded offline/concurrency tests, CI clean-venv wheel smoke test & public release docs | Done | `eval-code-auditor` (`PASS WITH NOTES`, 0 P1) |
+| **`v0.1.12`** | Public presentation polish: working first-run Quickstart, `3 - Alpha` metadata, English EN demo titles, refreshed `v0.1.12` UI screenshots, jargon cleanup & release assets | Done | `eval-code-auditor` (`PASS WITH NOTES`, 0 P1 / 0 P2) |

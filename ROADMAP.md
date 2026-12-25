@@ -1,13 +1,13 @@
-# VeriDiff Release Roadmap (`v0.1.0` → `v0.1.11` → `v0.2.0`)
+# VeriDiff Release Roadmap (`v0.1.0` → `v0.1.12` → `v0.2.0`)
 
-VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: every phase in the `v0.1.x` series (`v0.1.0` through `v0.1.11`) is implemented atomically, verified, documented with exact commit/test proof, and (where required) independently audited before advancing to the next patch version. The **`v0.2.0`** cycle starts after **`v0.1.11`** is published.
+VeriDiff follows a sequential patch-versioned delivery model: every phase in the `v0.1.x` series (`v0.1.0` through `v0.1.12`) is implemented atomically, verified, documented with exact commit/test proof, and (where required) independently audited before advancing to the next patch version. The **`v0.2.0`** cycle starts after **`v0.1.12`**.
 
 ## Active Status
 
-- **Current version:** `v0.1.11`
-- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7`, `v0.1.8`, `v0.1.9`, `v0.1.10`, `v0.1.11`
-- **Next:** `v0.2.0` (Optional post-`v0.1` enhancements after `v0.1.11` public release)
-- **Target completion for `v0.1` cycle:** `v0.1.11` (public release milestone)
+- **Current version:** `v0.1.12`
+- **Completed:** `v0.1.0`–`v0.1.12`
+- **Next:** `v0.2.0` (Optional post-`v0.1` enhancements)
+- **Target completion for `v0.1` cycle:** `v0.1.12` (public presentation & release-asset polish)
 
 ---
 
@@ -26,7 +26,8 @@ VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: e
 | **`v0.1.8`** | Phase 7b | Pre-Release Hardening Patch | Security `Origin` guard & pre-parse `413` cap, XOR `ExportMarkdownRequest`, async text upload decode, SQLite `?mode=ro` + sidecar `0o600` on reopen, short-QA claim preservation, strict `ingest_markdown` wrapper check, IPv6 URL brackets, Markdown `\n` escaping, benchmark harness & CI `mypy` alignment | `eval-code-auditor` | Done | `56170a4` — 141 tests, 92.79% cov (`server.py` 91%, `store.py` 96%, `decompose.py` 94%); no-`pyarrow` CI check OK; `PASS WITH NOTES` |
 | **`v0.1.9`** | Phase 7c | Calibration, Accuracy & Showcase | `en_accurate` (`Xenova/deberta-v3-base-tasksource-nli`, `onnx/model_quantized.onnx`), context-scoped `numeric.py`, `T=2.5` EN temperature scaling, disjoint `tr_dev_12.jsonl` TR calibration (`tau=0.10/0.35`), `README.md` UI screenshots, clean-venv wheel smoke test | `eval-code-auditor` | Done | `52a50c8` — 145 tests, 93.02% cov (`numeric.py` 96%, `nli_onnx.py` 92%, `schemas.py` 99%, `server.py` 91%); wheel OK (`veridiff-0.1.9-py3-none-any.whl`, `90,446 B`); no-`pyarrow` CI OK; `PASS WITH NOTES` |
 | **`v0.1.10`** | Phase 7d | Live L3 Pareto & Gate Calibration | Live `gemini-2.5-flash` Layer 3 Pareto (`tr_field_28` + `halueval_test`, `194` cached calls, `thinkingBudget=0`, `429`/`503` retry backoff), re-calibrated `en` `tau=0.35/0.50 @ T=2.5`, `VerificationConfig` auto-profile defaults, typed `for_profile`, `app.js` offline guard, removed unused `EN_MNLI_FEVER_ANLI_SPEC`, refreshed `v0.1.10` UI screenshots | `eval-code-auditor` | Done | `c1315b3` — 146 tests, 92.83% cov (`llm_judge.py` 93%, `schemas.py` 98%, `nli_onnx.py` 92%, `numeric.py` 96%); wheel OK (`veridiff-0.1.10-py3-none-any.whl`, `92,467 B`); no-`pyarrow` CI OK; `PASS WITH NOTES` (0 P1 / 0 P2) |
-| **`v0.1.11`** | Phase 7e | Pre-Public Release Polish & CI Wheel Gate | `eval diff` `expected_verdict` & `shared_ids` delta fixes, `EvalGateConfig` finite/non-bool bounds, `LlmJudgeConfig` strict `int` `max_retries`/`max_tokens`, `app.js` EN offline cache check, projected-cost footnote, expanded offline/concurrency tests, CI clean-venv wheel smoke test, clarified README positioning & Strict vs Primary / `tr_field_28` notes | `eval-code-auditor` | Done | 152 tests, 93.11% cov (`eval.py` 93%, `llm_judge.py` 94%); wheel OK (`veridiff-0.1.11-py3-none-any.whl`, `93,608 B`); `NO_PYARROW_IMPORT_OK`; `PASS WITH NOTES` (0 P1; `P2-2` & `P3-3`/`P3-7` fixed) |
+| **`v0.1.11`** | Phase 7e | Public Release & CI Wheel Gate | `eval diff` `expected_verdict` & `shared_ids` delta fixes, `EvalGateConfig` finite/non-bool bounds, `LlmJudgeConfig` strict `int` validation, `app.js` EN offline cache check, projected-cost footnote helper, expanded offline/concurrency tests, CI clean-venv wheel smoke test, public repo launch | `eval-code-auditor` | Done | `be565f5` — 152 tests, 93.11% cov (`eval.py` 93%, `llm_judge.py` 94%); wheel OK (`veridiff-0.1.11-py3-none-any.whl`, `93,608 B`); `NO_PYARROW_IMPORT_OK`; CI 3.11/3.12 green; `PASS WITH NOTES` (0 P1) |
+| **`v0.1.12`** | Phase 7f | Public Presentation & Release Asset Polish | `git clone` & first-run `Quickstart` fix, `3 - Alpha` classifier, English EN demo titles, refreshed `v0.1.12` UI screenshots, internal jargon cleanup across docs, `v0.1.10` report `*` footnote, streamlined `README.md`, and `.whl`/`.tar.gz` release assets | `eval-code-auditor` | Done | 152 tests, 93.11% cov; `veridiff-0.1.12-py3-none-any.whl` (`91K`) & `.tar.gz` (`470K`); `CLEAN_VENV_OK: 0.1.12`; `NO_INTERNAL_JARGON`; `PASS WITH NOTES` (0 P1 / 0 P2) |
 
 ---
 
@@ -35,7 +36,7 @@ VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: e
 Every `v0.1.N` release follows the exact same strict exit gate:
 
 1. **Atomic Scope:** Implement only the deliverables assigned to the active version; defer later versions and `v0.2.x` items.
-2. **Version Sync:** Keep `pyproject.toml`, `src/veridiff/__init__.py`, and `tests/test_schemas.py` aligned to `0.1.N`.
+2. **Version Sync:** Keep `pyproject.toml`, `src/veridiff/__init__.py`, `src/veridiff/static/index.html`, and `tests/test_schemas.py` aligned to `0.1.N`.
 3. **Quality Gates (all green, strict offline):**
    ```bash
    ruff check .
@@ -64,10 +65,10 @@ Full held-out results and failure taxonomy are published in [benchmarks/results/
 
 ## `v0.1.9` Quality & Calibration Outcomes
 
-- **Item A (`en_accurate`):** Pinned `Xenova/deberta-v3-base-tasksource-nli` (`onnx/model_quantized.onnx`, `tau=0.20/0.45`, `T=1.0`, `max_ram_mb=700`) after catching collapsed upstream `model_int8.onnx`/`model_uint8.onnx` exports. On held-out `RAGTruth test`: Resp AUROC `0.674 → 0.772`, Claim AUROC `0.624 → 0.722`, Claim Pos-F1 `0.170 → 0.217` (Precision `0.133 → 0.311`), Claim ECE `0.174 → 0.069`, total claim errors `227 → 163`. Standalone RSS: `560.7 MB`.
-- **Item B (`numeric.py`):** Sentence-clamped, lexical-overlap-scoped conflict matching cut held-out `numeric_unit_or_rounding` FPs `38 → 22` (`en`) and `20` (`en_accurate`).
-- **Item D (`tr_field_28`):** Calibrated `multilingual` defaults (`tau=0.10/0.35`) on disjoint `benchmarks/data/tr_dev_12.jsonl`; `tr_field_28` 3-class accuracy jumped `0.536 → 0.821` and `layer2_only` P/R moved `0.00/0.00 → 1.00/0.24`. Standalone TR RSS: `715.7 MB`.
-- **Item E (Temperature scaling + showcase + packaging):** EN `T=2.5` reduced `RAGTruth test` Resp ECE `0.344 → 0.188` and Claim ECE `0.174 → 0.114` (trade-off: fixed `tau_high=0.75` raised gray-zone escalation to `36.0%` on RAGTruth and `38.4%` on HaluEval — queued for decoupling in `v0.1.10`). Embedded 2 UI screenshots in `docs/assets/` and verified clean-venv wheel install (`veridiff-0.1.9-py3-none-any.whl`).
+- **`en_accurate` model upgrade:** Pinned `Xenova/deberta-v3-base-tasksource-nli` (`onnx/model_quantized.onnx`, `tau=0.20/0.45`, `T=1.0`, `max_ram_mb=700`) after catching collapsed upstream `model_int8.onnx`/`model_uint8.onnx` exports. On held-out `RAGTruth test`: Resp AUROC `0.674 → 0.772`, Claim AUROC `0.624 → 0.722`, Claim Pos-F1 `0.170 → 0.217` (Precision `0.133 → 0.311`), Claim ECE `0.174 → 0.069`, total claim errors `227 → 163`. Standalone RSS: `560.7 MB`.
+- **Context-scoped numeric matching (`numeric.py`):** Sentence-clamped, lexical-overlap-scoped conflict matching cut held-out `numeric_unit_or_rounding` FPs `38 → 22` (`en`) and `20` (`en_accurate`).
+- **Turkish profile calibration (`tr_field_28`):** Calibrated `multilingual` defaults (`tau=0.10/0.35`) on disjoint `benchmarks/data/tr_dev_12.jsonl`; `tr_field_28` 3-class accuracy jumped `0.536 → 0.821` and `layer2_only` P/R moved `0.00/0.00 → 1.00/0.24`. Standalone TR RSS: `715.7 MB`.
+- **Temperature scaling, showcase & packaging:** EN `T=2.5` reduced `RAGTruth test` Resp ECE `0.344 → 0.188` and Claim ECE `0.174 → 0.114` (trade-off: fixed `tau_high=0.75` raised gray-zone escalation to `36.0%` on RAGTruth and `38.4%` on HaluEval — resolved in `v0.1.10`). Embedded 2 UI screenshots in `docs/assets/` and verified clean-venv wheel install (`veridiff-0.1.9-py3-none-any.whl`).
 - **Comparability note:** `v0.1.8` added deterministic `case_id` sorting before stratified sampling and fixed short-QA claim preservation (`RAGTruth test`: `1,080 → 1,156` claims; `HaluEval test`: `145 → 151` claims), so `v0.1.7` and `v0.1.9` `HaluEval` samples differ (`bm25_only` AUROC `0.314 → 0.133`). Full report: [benchmarks/results/v0.1.9_benchmark_report.md](benchmarks/results/v0.1.9_benchmark_report.md).
 
 ---
@@ -78,14 +79,14 @@ Full held-out results and failure taxonomy are published in [benchmarks/results/
   - `tr_field_28` (28 cases, Turkish): `full_hybrid` (`esc=32.1%`, `$0.0735/1k`) saved **60.1%** vs `llm_only` (`$0.1844/1k`) while lifting `local_hybrid` AUROC `0.880 → 0.952`, Strict MF1 `0.886 → 0.963`, and 3-class accuracy **`0.821 → 0.964`** (beating `llm_only`'s `0.893`).
   - `halueval_test` (150 cases): `full_hybrid` (`esc=10.6%`, `$0.0206/1k`) saved **88.8%** vs `llm_only` (`$0.1834/1k`) while lifting AUROC `0.540 → 0.598` and Strict MF1 `0.478 → 0.539`; `local_hybrid_accurate` achieved **95.6%** of `llm_only` Macro-F1 (`0.615` vs `0.643`) at `$0.0000`.
 - **Re-calibrated `en` gate (`DEFAULT_TAU_HIGH = 0.50 @ T=2.5`):** On `ragtruth_test_150`, escalation dropped **`36.0% → 17.0%`** (`$0.0158*/1k`), `local_hybrid` Resp Macro-F1 jumped **`0.619 → 0.697`** (`+7.7 pp` unrounded vs `v0.1.9`, `+5.4 pp` vs `v0.1.7`), and Recall lifted `0.48 → 0.69` while preserving Resp ECE `0.188` and Claim ECE `0.114`.
-- **Audit P2/P3 closures:** Direct `VerificationConfig(language=...)` applies profile defaults automatically while preserving explicit overrides & historical JSON; `for_profile()` now uses explicit typed kwargs; `app.js` `runVerify()` checks offline model cache; removed unused `EN_MNLI_FEVER_ANLI_SPEC`; refreshed `docs/assets/*.png` with `v0.1.10` badge; `strict_ram_guard=True` verified on all three standalone RSS probes (`en=419.9 MB`, `en_accurate=503.7 MB`, `multilingual=696.5 MB`).
+- **Profile defaults & hardening closures:** Direct `VerificationConfig(language=...)` applies profile defaults automatically while preserving explicit overrides & historical JSON; `for_profile()` now uses explicit typed kwargs; `app.js` `runVerify()` checks offline model cache; removed unused `EN_MNLI_FEVER_ANLI_SPEC`; refreshed `docs/assets/*.png` with `v0.1.10` badge; `strict_ram_guard=True` verified on all three standalone RSS probes (`en=419.9 MB`, `en_accurate=503.7 MB`, `multilingual=696.5 MB`).
 - **Scope note:** Free-tier Gemini RPM throttling slowed `ragtruth_test_30` live calls to `<1 req/min` after `201` cached calls, so `ragtruth_test_150` reports updated local metrics plus projected escalation cost. Full report: [benchmarks/results/v0.1.10_live_l3_report.md](benchmarks/results/v0.1.10_live_l3_report.md).
 
 ---
 
-## Queued `v0.2.x` Backlog (Starts After `v0.1.11`)
+## Queued `v0.2.x` Backlog (Starts After `v0.1.12`)
 
-Once `v0.1.11` is tagged and published, development shifts to `v0.2.x` in the same sequential style:
+Once `v0.1.12` is tagged and published, development shifts to `v0.2.x` in the same sequential style:
 
 | Version | Scope | Summary |
 | :--- | :--- | :--- |

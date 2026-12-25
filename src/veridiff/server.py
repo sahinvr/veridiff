@@ -182,7 +182,7 @@ DEMO_SCENARIOS: tuple[DemoScenario, ...] = (
     ),
     DemoScenario(
         id="ragtruth-en",
-        title="RAGTruth Çelişkisi (EN)",
+        title="Pricing & SLA Contradiction (EN)",
         subtitle="Grounded summary mixed with contradicting figures",
         badge="EN · Default",
         language=LanguageProfile.EN,
@@ -212,7 +212,7 @@ DEMO_SCENARIOS: tuple[DemoScenario, ...] = (
     ),
     DemoScenario(
         id="clean-summary",
-        title="Temiz Destekli Özet",
+        title="Fully Grounded Summary (EN)",
         subtitle="Every claim grounded verbatim in source text",
         badge="EN · Clean",
         language=LanguageProfile.EN,

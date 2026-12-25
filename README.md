@@ -8,7 +8,7 @@
 
 **Local-first, zero-Docker, 3-layer hybrid hallucination verification and regression `eval diff` engine.**
 
-> Status: **`v0.1.11`** — Complete `v0.1.x` cycle (`v0.1.0`–`v0.1.11`): strict Pydantic contracts (auto-calibrated per profile), ingestion/decomposition/BM25 retrieval, Layer 1 EN/TR context-scoped numeric/date/unit normalizer, Layer 2 quantized ONNX NLI (`en`, `en_accurate` Tasksource-NLI, `multilingual`/TR + temperature scaling & re-calibrated `tau=0.35/0.50` gate), 3-layer `verify()` SDK with live-validated optional Layer 3 **`gemini-2.5-flash`** LLM Judge (OFF by default), local SQLite `@trace` + `--redact-pii` + CLI `eval diff` CI gate (honoring `expected_verdict` & `shared_ids` deltas), FastAPI + embedded zero-Node Split-Pane Web UI (`veridiff ui`), reproducible scientific + live Pareto benchmarks (`v0.1.7` → `v0.1.9` → `v0.1.10`), and CI clean-venv wheel verification (`v0.1.11`).
+> **Latest release:** [`v0.1.12`](https://github.com/sahinvr/veridiff/releases/tag/v0.1.12) — Lean CPU-only hallucination verification with live-validated optional Layer 3 escalation, local SQLite `@trace`, CI `eval diff` regression gates, and an embedded zero-Node Split-Pane Web UI. See [GitHub Releases](https://github.com/sahinvr/veridiff/releases) for downloadable `.whl` packages.
 
 ---
 
@@ -28,9 +28,15 @@ Evaluating RAG and agent outputs locally usually forces you to choose between he
 ## Quickstart
 
 ```bash
+# Option A: Clone and install editable (recommended for development & benchmarks)
+git clone https://github.com/sahinvr/veridiff.git
+cd veridiff
 python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -e .
+
+# Option B: One-line install from GitHub release tag (or download the .whl from Releases)
+# pip install "git+https://github.com/sahinvr/veridiff.git@v0.1.12"
 
 # Optional extras:
 # pip install -e ".[bench]"   # pyarrow for HuggingFace parquet benchmarks
@@ -63,7 +69,11 @@ veridiff eval run --dataset eval_v2.jsonl --tag v2
 veridiff eval diff v1 v2 --format markdown
 
 # Launch embedded zero-Node Split-Pane Web UI
-veridiff ui --offline --strict-ram
+# First run downloads and caches the quantized ONNX model automatically:
+veridiff ui --strict-ram
+
+# Fully offline once models are cached:
+# veridiff ui --offline --strict-ram
 ```
 
 ---
@@ -114,24 +124,13 @@ Pricing: `$0.30/1M` input, `$2.50/1M` output tokens (`194` live cached API calls
 
 ---
 
-## `v0.1.x` Sequential Roadmap
+## Architecture & Roadmap
 
-> Live commit hashes, coverage, audit gates, and the queued `v0.2.x` backlog are tracked in [ROADMAP.md](ROADMAP.md). See [ARCHITECTURE.md](ARCHITECTURE.md) for system contracts and pipeline diagrams.
+VeriDiff has completed its **`v0.1.x`** foundation series (`v0.1.0`–`v0.1.12`) with strict Pydantic contracts, deterministic offline tests, and Python 3.11/3.12 CI including clean-venv wheel verification.
 
-| Version | Scope | Status |
-| :--- | :--- | :--- |
-| **`v0.1.0`** | Repo scaffold, strict schemas, leakage guards, architecture docs, CI | Completed |
-| **`v0.1.1`** | Input ingestion (text/MD/JSON/PDF), claim splitter, BM25 retriever | Completed |
-| **`v0.1.2`** | Layer 1 EN/TR numeric, date, and unit normalizer | Completed |
-| **`v0.1.3`** | Layer 2 quantized ONNX NLI (EN + multilingual/TR) & RAM guard | Completed |
-| **`v0.1.4`** | 3-layer decision engine, optional Layer 3 LLM judge, `verify()` SDK | Completed |
-| **`v0.1.5`** | Local SQLite `@trace`, `--redact-pii`, CLI `eval diff` & CI exit gate | Completed |
-| **`v0.1.6`** | FastAPI + embedded Split-Pane Web UI/UX (`veridiff ui`) | Completed |
-| **`v0.1.7`** | `RAGTruth` / `HaluEval` / TR benchmark, 5-way ablation, failure taxonomy | Completed |
-| **`v0.1.8`** | Pre-release hardening: Origin/pre-parse guards, `?mode=ro` SQLite, short-QA claims, CI alignment | Completed |
-| **`v0.1.9`** | `en_accurate` Tasksource-NLI profile, context-scoped numeric check, temperature scaling, TR calibration, UI screenshots & clean-venv wheel test | Completed |
-| **`v0.1.10`** | Live `gemini-2.5-flash` Layer 3 Pareto validation (`Item C`), re-calibrated `en` gate (`0.35/0.50 @ T=2.5`), audit P2/P3 polish & `v0.1.10` UI screenshots | Completed |
-| **`v0.1.11`** | Pre-public polish: `eval diff` `expected_verdict` & `shared_ids` delta fixes, `EvalGateConfig` finite-bounds check, expanded offline/concurrency tests, CI clean-venv wheel smoke test & public release | Completed |
+- **Shipped (`v0.1.x`):** Text/MD/JSON/PDF ingestion, BM25 retrieval, EN/TR context-scoped Layer 1 numeric/date/unit checks, quantized ONNX Layer 2 NLI (`en`, `en_accurate`, `multilingual`/TR + temperature scaling), optional Layer 3 LLM Judge (live-validated with `gemini-2.5-flash`), local SQLite `@trace`, PII redaction, CLI `eval diff` CI gate, embedded Web UI, and reproducible held-out benchmarks.
+- **Next (`v0.2.x`):** Scanned PDF OCR & table extraction (`v0.2.1`), ONNX dense-embedding hybrid retrieval & optional LLM decomposition (`v0.2.2`), multi-hop reasoning & expanded realistic Turkish set `tr_real_50` (`v0.2.3`), and bilingual user guides (`v0.2.4`).
+- **Details:** [ARCHITECTURE.md](ARCHITECTURE.md) (system contracts & diagrams) · [ROADMAP.md](ROADMAP.md) (version history, commit hashes, audit gates, and backlog) · [Releases](https://github.com/sahinvr/veridiff/releases).
 
 ---
 
