@@ -1329,6 +1329,23 @@ def render_live_l3_markdown(summary: dict[str, Any]) -> str:
             ]
             if accs:
                 lines.extend(["- **3-Class Exact Verdict Accuracy:** " + ", ".join(accs), ""])
+    has_projected = any(
+        m.get("cost_is_projected")
+        for ds_data in summary["datasets"].values()
+        if ds_data
+        for m in ds_data.values()
+    )
+    if has_projected:
+        lines.extend(
+            [
+                (
+                    "- `*` **Projected cost:** Estimated using `gpt-4o-mini` list pricing "
+                    "(`$0.15/1M` input, `$0.60/1M` output; avg `380` in / `60` out tokens) "
+                    "for modes where live Layer 3 responses were not collected."
+                ),
+                "",
+            ]
+        )
     return "\n".join(lines)
 
 

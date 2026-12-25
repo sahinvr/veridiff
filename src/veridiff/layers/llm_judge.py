@@ -79,8 +79,12 @@ class LlmJudgeConfig:
             raise ValueError(f"timeout_s must be finite and > 0, got {self.timeout_s}.")
         if not math.isfinite(self.temperature) or not 0.0 <= self.temperature <= 2.0:
             raise ValueError(f"temperature must be between 0.0 and 2.0, got {self.temperature}.")
-        if self.max_tokens < 32:
-            raise ValueError(f"max_tokens must be >= 32, got {self.max_tokens}.")
+        if (
+            isinstance(self.max_tokens, bool)
+            or not isinstance(self.max_tokens, int)
+            or self.max_tokens < 32
+        ):
+            raise ValueError(f"max_tokens must be an int >= 32, got {self.max_tokens}.")
         if not math.isfinite(self.cost_per_1k_input_tokens) or self.cost_per_1k_input_tokens < 0.0:
             raise ValueError("cost_per_1k_input_tokens must be finite and >= 0.")
         if (
@@ -88,8 +92,12 @@ class LlmJudgeConfig:
             or self.cost_per_1k_output_tokens < 0.0
         ):
             raise ValueError("cost_per_1k_output_tokens must be finite and >= 0.")
-        if isinstance(self.max_retries, bool) or self.max_retries < 0:
-            raise ValueError(f"max_retries must be >= 0, got {self.max_retries}.")
+        if (
+            isinstance(self.max_retries, bool)
+            or not isinstance(self.max_retries, int)
+            or self.max_retries < 0
+        ):
+            raise ValueError(f"max_retries must be a non-negative int, got {self.max_retries}.")
         if not math.isfinite(self.retry_backoff_s) or self.retry_backoff_s <= 0.0:
             raise ValueError(f"retry_backoff_s must be finite and > 0, got {self.retry_backoff_s}.")
 

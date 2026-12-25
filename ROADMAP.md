@@ -1,13 +1,13 @@
-# VeriDiff Release Roadmap (`v0.1.0` → `v0.1.10` → `v0.2.0`)
+# VeriDiff Release Roadmap (`v0.1.0` → `v0.1.11` → `v0.2.0`)
 
-VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: every phase in the `v0.1.x` series (`v0.1.0` through `v0.1.10`) is implemented atomically, verified, documented with exact commit/test proof, and (where required) independently audited before advancing to the next patch version. The **`v0.2.0`** cycle starts only after **`v0.1.10`** is complete and approved for public release.
+VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: every phase in the `v0.1.x` series (`v0.1.0` through `v0.1.11`) is implemented atomically, verified, documented with exact commit/test proof, and (where required) independently audited before advancing to the next patch version. The **`v0.2.0`** cycle starts after **`v0.1.11`** is published.
 
 ## Active Status
 
-- **Current version:** `v0.1.10`
-- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7`, `v0.1.8`, `v0.1.9`, `v0.1.10`
-- **Next:** `v0.2.0` (Optional post-`v0.1` enhancements; repo stays **Private** until user approves Public release)
-- **Target completion for `v0.1` cycle:** `v0.1.10` (ready for user review & public-release decision)
+- **Current version:** `v0.1.11`
+- **Completed:** `v0.1.0`, `v0.1.1`, `v0.1.2`, `v0.1.3`, `v0.1.4`, `v0.1.5`, `v0.1.6`, `v0.1.7`, `v0.1.8`, `v0.1.9`, `v0.1.10`, `v0.1.11`
+- **Next:** `v0.2.0` (Optional post-`v0.1` enhancements after `v0.1.11` public release)
+- **Target completion for `v0.1` cycle:** `v0.1.11` (public release milestone)
 
 ---
 
@@ -25,7 +25,8 @@ VeriDiff follows a StrataScan-style sequential patch-versioned delivery model: e
 | **`v0.1.7`** | Phase 7 | Scientific Benchmark & Release | `RAGTruth` / `HaluEval` / 28-case TR field benchmark, `dev`-only calibration, held-out 5-way ablation, failure taxonomy, `dev`-validated `ingest`/`engine` refinements | `eval-code-auditor` | Done | `343d004` — 133 tests, 92.31% cov, `mypy --strict` across 37 files; `RAGTruth test` `local_hybrid` Resp MF1 `0.643` / AUROC `0.674`; `HaluEval` MF1 `0.729` / AUROC `0.739`; EN standalone RSS `454.1 MB` (`<500 MB`); `PASS WITH NOTES` |
 | **`v0.1.8`** | Phase 7b | Pre-Release Hardening Patch | Security `Origin` guard & pre-parse `413` cap, XOR `ExportMarkdownRequest`, async text upload decode, SQLite `?mode=ro` + sidecar `0o600` on reopen, short-QA claim preservation, strict `ingest_markdown` wrapper check, IPv6 URL brackets, Markdown `\n` escaping, benchmark harness & CI `mypy` alignment | `eval-code-auditor` | Done | `56170a4` — 141 tests, 92.79% cov (`server.py` 91%, `store.py` 96%, `decompose.py` 94%); no-`pyarrow` CI check OK; `PASS WITH NOTES` |
 | **`v0.1.9`** | Phase 7c | Calibration, Accuracy & Showcase | `en_accurate` (`Xenova/deberta-v3-base-tasksource-nli`, `onnx/model_quantized.onnx`), context-scoped `numeric.py`, `T=2.5` EN temperature scaling, disjoint `tr_dev_12.jsonl` TR calibration (`tau=0.10/0.35`), `README.md` UI screenshots, clean-venv wheel smoke test | `eval-code-auditor` | Done | `52a50c8` — 145 tests, 93.02% cov (`numeric.py` 96%, `nli_onnx.py` 92%, `schemas.py` 99%, `server.py` 91%); wheel OK (`veridiff-0.1.9-py3-none-any.whl`, `90,446 B`); no-`pyarrow` CI OK; `PASS WITH NOTES` |
-| **`v0.1.10`** | Phase 7d | Live L3 Pareto & Gate Calibration | Live `gemini-2.5-flash` Layer 3 Pareto (`tr_field_28` + `halueval_test`, `194` cached calls, `thinkingBudget=0`, `429`/`503` retry backoff), re-calibrated `en` `tau=0.35/0.50 @ T=2.5`, `VerificationConfig` auto-profile defaults, typed `for_profile`, `app.js` offline guard, removed unused `EN_MNLI_FEVER_ANLI_SPEC`, refreshed `v0.1.10` UI screenshots | `eval-code-auditor` | Done | 146 tests, 92.83% cov (`llm_judge.py` 93%, `schemas.py` 98%, `nli_onnx.py` 92%, `numeric.py` 96%); wheel OK (`veridiff-0.1.10-py3-none-any.whl`, `92,467 B`); no-`pyarrow` CI OK; `PASS WITH NOTES` (0 P1 / 0 P2) |
+| **`v0.1.10`** | Phase 7d | Live L3 Pareto & Gate Calibration | Live `gemini-2.5-flash` Layer 3 Pareto (`tr_field_28` + `halueval_test`, `194` cached calls, `thinkingBudget=0`, `429`/`503` retry backoff), re-calibrated `en` `tau=0.35/0.50 @ T=2.5`, `VerificationConfig` auto-profile defaults, typed `for_profile`, `app.js` offline guard, removed unused `EN_MNLI_FEVER_ANLI_SPEC`, refreshed `v0.1.10` UI screenshots | `eval-code-auditor` | Done | `c1315b3` — 146 tests, 92.83% cov (`llm_judge.py` 93%, `schemas.py` 98%, `nli_onnx.py` 92%, `numeric.py` 96%); wheel OK (`veridiff-0.1.10-py3-none-any.whl`, `92,467 B`); no-`pyarrow` CI OK; `PASS WITH NOTES` (0 P1 / 0 P2) |
+| **`v0.1.11`** | Phase 7e | Pre-Public Release Polish & CI Wheel Gate | `eval diff` `expected_verdict` & `shared_ids` delta fixes, `EvalGateConfig` finite/non-bool bounds, `LlmJudgeConfig` strict `int` `max_retries`/`max_tokens`, `app.js` EN offline cache check, projected-cost footnote, expanded offline/concurrency tests, CI clean-venv wheel smoke test, clarified README positioning & Strict vs Primary / `tr_field_28` notes | `eval-code-auditor` | Done | 152 tests, 93.11% cov (`eval.py` 93%, `llm_judge.py` 94%); wheel OK (`veridiff-0.1.11-py3-none-any.whl`, `93,608 B`); `NO_PYARROW_IMPORT_OK`; `PASS WITH NOTES` (0 P1; `P2-2` & `P3-3`/`P3-7` fixed) |
 
 ---
 
@@ -82,14 +83,14 @@ Full held-out results and failure taxonomy are published in [benchmarks/results/
 
 ---
 
-## Queued `v0.2.x` Backlog (Starts After `v0.1.10`)
+## Queued `v0.2.x` Backlog (Starts After `v0.1.11`)
 
-Once `v0.1.10` is tagged and published, development shifts to `v0.2.x` in the same sequential style:
+Once `v0.1.11` is tagged and published, development shifts to `v0.2.x` in the same sequential style:
 
 | Version | Scope | Summary |
 | :--- | :--- | :--- |
 | **`v0.2.0`** | Post-`v0.1` Audit & Hardening | Optional remaining polish (incl. `v0.1.2` P3 notes: lowercase `b`/`t` plain-number suffixes, invalid named dates like `31 Feb 2026`, NFD offset note; chunked/malformed `Content-Length` handling, async inline JSON ingestion, main DB reopen `chmod`, optional live Layer 3 judge benchmark with API key) |
 | **`v0.2.1`** | Advanced Document Parsing | Scanned PDF OCR support and complex table extraction |
 | **`v0.2.2`** | Hybrid Retrieval & Decomposition | ONNX dense-embedding hybrid retrieval (`retrieval_mode="hybrid"`) and optional LLM claim decomposition (`decompose_mode="llm"`) |
-| **`v0.2.3`** | Harder Reasoning & TR Expansion | Multi-hop and cross-sentence coreference handling plus an expanded Turkish field evaluation set |
-| **`v0.2.4`** | Packaging & Bilingual Docs | Clean-venv wheel smoke test in CI, comprehensive `USER_GUIDE.md` & `USER_GUIDE.tr.md`, and `v0.2.4` tag |
+| **`v0.2.3`** | Harder Reasoning & TR Expansion | Multi-hop and cross-sentence coreference handling plus expanded realistic Turkish evaluation set (`tr_real_50`) |
+| **`v0.2.4`** | Bilingual Docs & Polish | Comprehensive `USER_GUIDE.md` & `USER_GUIDE.tr.md` and `v0.2.4` tag (CI clean-venv wheel smoke test shipped early in `v0.1.11`) |

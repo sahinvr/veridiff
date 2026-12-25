@@ -618,3 +618,31 @@ def test_security_origin_guard_preparse_cap_readonly_db_and_memory_error(
     assert created[1].closed is False
     pool.close()
     assert created[1].closed is True
+
+
+def test_verify_endpoint_handles_concurrent_requests(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    app = create_app(db_path=tmp_path / "concurrent.db", nli_scorer=_ServerStubNli())
+    with TestClient(app) as client:
+
+        def _call(idx: int) -> tuple[int, dict[str, object]]:
+            resp = client.post(
+                "/api/verify",
+                json={
+                    "answer": f"Refunds take 14 days for order {idx}.",
+                    "sources": ["Policy allows a 14-day refund window."],
+                },
+            )
+            return resp.status_code, resp.json()
+
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            results = list(executor.map(_call, range(6)))
+
+    assert len(results) == 6
+    for status, payload in results:
+        assert status == 200
+        report = payload["report"]
+        assert isinstance(report, dict)
+        assert isinstance(report["claims"], list)
+        assert len(report["claims"]) >= 1

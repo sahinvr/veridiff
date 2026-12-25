@@ -8,13 +8,13 @@
 
 **Local-first, zero-Docker, 3-layer hybrid hallucination verification and regression `eval diff` engine.**
 
-> Status: **`v0.1.10`** — Complete `v0.1.x` cycle (`v0.1.0`–`v0.1.10`): strict Pydantic contracts (auto-calibrated per profile), ingestion/decomposition/BM25 retrieval, Layer 1 EN/TR context-scoped numeric/date/unit normalizer, Layer 2 quantized ONNX NLI (`en`, `en_accurate` Tasksource-NLI, `multilingual`/TR + temperature scaling & re-calibrated `tau=0.35/0.50` gate), 3-layer `verify()` SDK with live-validated optional Layer 3 **`gemini-2.5-flash`** LLM Judge (OFF by default), local SQLite `@trace` + `--redact-pii` + CLI `eval diff` CI gate, FastAPI + embedded zero-Node Split-Pane Web UI (`veridiff ui`), and reproducible scientific + live Pareto benchmarks (`v0.1.7` → `v0.1.9` → `v0.1.10`).
+> Status: **`v0.1.11`** — Complete `v0.1.x` cycle (`v0.1.0`–`v0.1.11`): strict Pydantic contracts (auto-calibrated per profile), ingestion/decomposition/BM25 retrieval, Layer 1 EN/TR context-scoped numeric/date/unit normalizer, Layer 2 quantized ONNX NLI (`en`, `en_accurate` Tasksource-NLI, `multilingual`/TR + temperature scaling & re-calibrated `tau=0.35/0.50` gate), 3-layer `verify()` SDK with live-validated optional Layer 3 **`gemini-2.5-flash`** LLM Judge (OFF by default), local SQLite `@trace` + `--redact-pii` + CLI `eval diff` CI gate (honoring `expected_verdict` & `shared_ids` deltas), FastAPI + embedded zero-Node Split-Pane Web UI (`veridiff ui`), reproducible scientific + live Pareto benchmarks (`v0.1.7` → `v0.1.9` → `v0.1.10`), and CI clean-venv wheel verification (`v0.1.11`).
 
 ---
 
 ## Why VeriDiff?
 
-Evaluating RAG and agent outputs locally usually forces you to choose between heavy Docker/Postgres stacks or stitching together separate tools for tracing, NLI verification, and regression testing. **VeriDiff** keeps everything in one lean Python package:
+Evaluating RAG and agent outputs locally usually forces you to choose between heavy Docker/Postgres stacks or stitching together separate tools for tracing, NLI verification, and regression testing. **VeriDiff** is built specifically as a **local/offline RAG evaluation and CI regression gate (`veridiff eval diff`)** — **not** a low-latency synchronous chatbot guardrail (CPU NLI inference trades real-time speed for privacy and zero-Docker simplicity, especially `en_accurate` at ~2.7–4.2 s/response):
 
 - **Ultra-lightweight ONNX Runtime default:** Standalone EN INT8 profile measures **`419.9 MB` peak RSS RAM** (`<500 MB` budget), optional `en_accurate` (`Xenova/deberta-v3-base-tasksource-nli` quantized) measures **`503.7 MB`** (`<700 MB` budget), and `multilingual`/TR (`mDeBERTa-v3-base` INT8) measures **`696.5 MB`** (`<900 MB` budget) on Apple Silicon CPU with zero mandatory PyTorch or Node.js dependency (`strict_ram_guard=True` on all three).
 - **3-layer hybrid verification:**
@@ -106,7 +106,9 @@ Pricing: `$0.30/1M` input, `$2.50/1M` output tokens (`194` live cached API calls
 
 ### Key Takeaways & Honest Scope Notes
 
-- **Live Layer 3 Pareto proven:** On `tr_field_28` (curated in-house Turkish set), `full_hybrid` cuts cost by **60.1%** (`$0.0735` vs `$0.1844 / 1k`) while lifting Resp AUROC `0.880 → 0.952`, Strict MF1 `0.886 → 0.963`, and 3-class accuracy **`0.821 → 0.964`** (exceeding `llm_only`'s `0.893`). On `HaluEval test`, `full_hybrid` handles **89.4%** of claims locally (**88.8%** cost savings, `$0.0206` vs `$0.1834 / 1k`) and lifts AUROC `0.540 → 0.598` & Strict MF1 `0.478 → 0.539`, while `local_hybrid_accurate` reaches **95.6%** of `llm_only` Macro-F1 (`0.615` vs `0.643`) at **`$0.0000`**.
+- **Live Layer 3 Pareto proven:** On `tr_field_28` (curated synthetic smoke/field set — see scope note below), `full_hybrid` cuts cost by **60.1%** (`$0.0735` vs `$0.1844 / 1k`) while lifting Resp AUROC `0.880 → 0.952`, Strict MF1 `0.886 → 0.963`, and 3-class accuracy **`0.821 → 0.964`** (exceeding `llm_only`'s `0.893`). On `HaluEval test`, `full_hybrid` handles **89.4%** of claims locally (**88.8%** cost savings, `$0.0206` vs `$0.1834 / 1k`) and lifts AUROC `0.540 → 0.598` & Strict MF1 `0.478 → 0.539`, while `local_hybrid_accurate` reaches **95.6%** of `llm_only` Macro-F1 (`0.615` vs `0.643`) at **`$0.0000`**.
+- **Primary (`CONTRADICTED`-only) vs Strict Grounding (`CONTRADICTED + UNSUPPORTED`):** Primary metrics count only direct contradictions as hallucinated (precision-oriented CI alerting), whereas Strict Grounding treats any claim not explicitly `SUPPORTED` as flagged (high-recall review triage). This explains why `HaluEval` `llm_only` reaches **`Strict MF1 = 0.748`** despite **`Primary Recall = 0.36`**: many `HaluEval` hallucinations are ungrounded fabrications (`UNSUPPORTED`) rather than direct contradictions.
+- **Turkish field set (`tr_field_28`) note:** `tr_field_28` is a **curated synthetic smoke/field set** (not an external academic benchmark; it includes 7/28 self-referential VeriDiff cases and a numeric-heavy mix). It is retained unchanged for `v0.1.7 → v0.1.10` continuity; an expanded realistic `tr_real_50` dataset is queued for `v0.2.3`.
 - **EN gate re-calibration (`RAGTruth dev`, `T=2.5`):** Lowering `DEFAULT_TAU_HIGH` from `0.75` to `0.50` slashed `RAGTruth test` escalation **`36.0% → 17.0%`** and lifted `local_hybrid` Resp Macro-F1 **`0.619 → 0.697`** (`+7.7 pp` unrounded vs `v0.1.9`, `+5.4 pp` vs `v0.1.7`) while keeping Claim ECE `0.114` and Resp ECE `0.188`.
 - **Scope & comparability note:** Free-tier Gemini RPM throttling slowed live `ragtruth_test_30` to `<1 req/min` after `201` cached calls, so `RAGTruth test` (`150`) reports local metrics and projected escalation cost (`*`, `gpt-4o-mini` list pricing). `v0.1.7` and `v0.1.9+` `HaluEval` draws differ due to `v0.1.8` deterministic `case_id` sorting and short-QA claim preservation (`145 → 151` claims).
 
@@ -129,6 +131,7 @@ Pricing: `$0.30/1M` input, `$2.50/1M` output tokens (`194` live cached API calls
 | **`v0.1.8`** | Pre-release hardening: Origin/pre-parse guards, `?mode=ro` SQLite, short-QA claims, CI alignment | Completed |
 | **`v0.1.9`** | `en_accurate` Tasksource-NLI profile, context-scoped numeric check, temperature scaling, TR calibration, UI screenshots & clean-venv wheel test | Completed |
 | **`v0.1.10`** | Live `gemini-2.5-flash` Layer 3 Pareto validation (`Item C`), re-calibrated `en` gate (`0.35/0.50 @ T=2.5`), audit P2/P3 polish & `v0.1.10` UI screenshots | Completed |
+| **`v0.1.11`** | Pre-public polish: `eval diff` `expected_verdict` & `shared_ids` delta fixes, `EvalGateConfig` finite-bounds check, expanded offline/concurrency tests, CI clean-venv wheel smoke test & public release | Completed |
 
 ---
 

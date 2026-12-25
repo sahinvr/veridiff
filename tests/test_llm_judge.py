@@ -372,3 +372,82 @@ def test_gemini_thinking_budget_and_retry_backoff(monkeypatch: pytest.MonkeyPatc
         LlmJudgeConfig(max_retries=-1)
     with pytest.raises(ValueError, match="retry_backoff_s"):
         LlmJudgeConfig(retry_backoff_s=0.0)
+
+
+def test_gemini_non_25_omits_thinking_config_and_retry_edges(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr("veridiff.layers.llm_judge.time.sleep", sleeps.append)
+
+    payloads: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content.decode("utf-8")))
+        if len(payloads) == 1:
+            return httpx.Response(429, headers={"Retry-After": "999"}, text="rate limited")
+        if len(payloads) == 2:
+            return httpx.Response(504, text="gateway timeout")
+        if len(payloads) == 3:
+            raise httpx.TimeoutException("read timeout")
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": (
+                                        '{"verdict": "SUPPORTED", "confidence": 0.9, '
+                                        '"rationale": "Matches."}'
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 10},
+            },
+        )
+
+    cfg = LlmJudgeConfig(
+        provider=LlmProvider.GEMINI,
+        model="gemini-2.0-flash",
+        api_key="AIza-test",
+        max_retries=3,
+        retry_backoff_s=0.5,
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    dec = HttpLlmJudge(cfg, client=client).judge("14 days", ["14 days"])
+    client.close()
+
+    assert dec.verdict is Verdict.SUPPORTED
+    assert len(payloads) == 4
+    # Retry-After: 999 capped at _MAX_RETRY_DELAY_S (60.0), then exponential backoff 1.0, 2.0.
+    assert sleeps == [60.0, 1.0, 2.0]
+    gen_cfg = payloads[0]["generationConfig"]
+    assert isinstance(gen_cfg, dict)
+    assert "thinkingConfig" not in gen_cfg
+
+    # Non-retryable HTTP 400 and 500 fail immediately with zero sleeps.
+    for status in (400, 500):
+        sleeps.clear()
+        attempts = 0
+
+        def fail_fast(_request: httpx.Request, status_code: int = status) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            return httpx.Response(status_code, text="bad request")
+
+        ff_client = httpx.Client(transport=httpx.MockTransport(fail_fast))
+        with pytest.raises(RuntimeError, match=f"HTTP {status}"):
+            HttpLlmJudge(cfg, client=ff_client).judge("c", ["s"])
+        ff_client.close()
+        assert attempts == 1
+        assert sleeps == []
+
+    with pytest.raises(ValueError, match="max_retries"):
+        LlmJudgeConfig(max_retries=1.5)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="max_retries"):
+        LlmJudgeConfig(max_retries=True)

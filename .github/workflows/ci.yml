@@ -42,3 +42,37 @@ jobs:
         env:
           HF_HUB_OFFLINE: "1"
         run: pytest -v --cov=veridiff --cov-report=term-missing --cov-fail-under=85
+
+      - name: Verify zero pyarrow import in core package
+        run: python -c "import sys, veridiff; assert 'pyarrow' not in sys.modules; print('NO_PYARROW_IMPORT_OK')"
+
+      - name: Wheel build and clean-venv smoke test
+        run: |
+          python -m pip install build
+          python -m build --wheel --outdir dist_ci
+          python - <<'PY'
+          import pathlib, zipfile
+          wheels = list(pathlib.Path("dist_ci").glob("veridiff-*.whl"))
+          assert len(wheels) == 1, f"Expected 1 wheel, got {wheels}"
+          with zipfile.ZipFile(wheels[0]) as zf:
+              names = set(zf.namelist())
+          assert "veridiff/static/index.html" in names
+          assert "veridiff/static/app.js" in names
+          assert not any(n.startswith("benchmarks/") for n in names)
+          print(f"WHEEL_CONTENTS_OK: {wheels[0].name} ({wheels[0].stat().st_size} B)")
+          PY
+          python -m venv /tmp/veridiff_wheel_venv
+          /tmp/veridiff_wheel_venv/bin/pip install --upgrade pip
+          /tmp/veridiff_wheel_venv/bin/pip install dist_ci/veridiff-*.whl
+          /tmp/veridiff_wheel_venv/bin/veridiff --help >/dev/null
+          /tmp/veridiff_wheel_venv/bin/python - <<'PY'
+          import pathlib, sys, tomllib, veridiff
+          from veridiff import create_app
+          expected = tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"]
+          assert veridiff.__version__ == expected, f"{veridiff.__version__} != {expected}"
+          assert "pyarrow" not in sys.modules
+          app = create_app()
+          assert app is not None
+          print(f"CLEAN_VENV_OK: {veridiff.__version__}")
+          PY
+          rm -rf dist_ci /tmp/veridiff_wheel_venv

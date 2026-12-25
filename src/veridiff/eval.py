@@ -50,15 +50,24 @@ class EvalGateConfig:
     fail_on_new_contradiction: bool = True
 
     def __post_init__(self) -> None:
-        if self.min_faithfulness is not None and not 0.0 <= self.min_faithfulness <= 1.0:
-            raise ValueError("min_faithfulness must be in [0.0, 1.0].")
-        if self.max_faithfulness_drop is not None and not 0.0 <= self.max_faithfulness_drop <= 1.0:
-            raise ValueError("max_faithfulness_drop must be in [0.0, 1.0].")
-        if (
-            self.max_contradiction_rate is not None
-            and not 0.0 <= self.max_contradiction_rate <= 1.0
+        if self.min_faithfulness is not None and (
+            isinstance(self.min_faithfulness, bool)
+            or not math.isfinite(self.min_faithfulness)
+            or not 0.0 <= self.min_faithfulness <= 1.0
         ):
-            raise ValueError("max_contradiction_rate must be in [0.0, 1.0].")
+            raise ValueError("min_faithfulness must be finite and in [0.0, 1.0].")
+        if self.max_faithfulness_drop is not None and (
+            isinstance(self.max_faithfulness_drop, bool)
+            or not math.isfinite(self.max_faithfulness_drop)
+            or not 0.0 <= self.max_faithfulness_drop <= 1.0
+        ):
+            raise ValueError("max_faithfulness_drop must be finite and in [0.0, 1.0].")
+        if self.max_contradiction_rate is not None and (
+            isinstance(self.max_contradiction_rate, bool)
+            or not math.isfinite(self.max_contradiction_rate)
+            or not 0.0 <= self.max_contradiction_rate <= 1.0
+        ):
+            raise ValueError("max_contradiction_rate must be finite and in [0.0, 1.0].")
 
 
 def _parse_case_mapping(item: object, index: int) -> EvalCaseInput:
@@ -295,46 +304,129 @@ def diff_eval_runs(
     regressions: list[CaseRegression] = []
     improvements: list[CaseRegression] = []
     new_contradictions: list[str] = []
+    unexpected_ids: list[str] = []
 
     for case_id in shared_ids:
         base_c = base_map[case_id]
         cand_c = cand_map[case_id]
         base_rank = _VERDICT_RANK[base_c.actual_verdict]
         cand_rank = _VERDICT_RANK[cand_c.actual_verdict]
+        expected = (
+            cand_c.expected_verdict
+            if cand_c.expected_verdict is not None
+            else base_c.expected_verdict
+        )
 
-        if cand_c.actual_verdict is Verdict.CONTRADICTED and (
-            base_c.actual_verdict is not Verdict.CONTRADICTED
-        ):
-            new_contradictions.append(case_id)
+        if expected is not Verdict.CONTRADICTED:
+            unexpected_ids.append(case_id)
+            if cand_c.actual_verdict is Verdict.CONTRADICTED and (
+                base_c.actual_verdict is not Verdict.CONTRADICTED
+            ):
+                new_contradictions.append(case_id)
 
-        if cand_rank < base_rank:
-            regressions.append(
-                CaseRegression(
-                    case_id=case_id,
-                    baseline_verdict=base_c.actual_verdict,
-                    candidate_verdict=cand_c.actual_verdict,
-                    baseline_faithfulness=base_c.faithfulness,
-                    candidate_faithfulness=cand_c.faithfulness,
-                    reason=(
-                        f"{base_c.actual_verdict.value} -> {cand_c.actual_verdict.value} "
-                        f"(faithfulness {base_c.faithfulness:.2f} -> {cand_c.faithfulness:.2f})"
-                    ),
+        if expected is not None:
+            base_ok = base_c.actual_verdict is expected
+            cand_ok = cand_c.actual_verdict is expected
+            if base_ok and not cand_ok:
+                regressions.append(
+                    CaseRegression(
+                        case_id=case_id,
+                        baseline_verdict=base_c.actual_verdict,
+                        candidate_verdict=cand_c.actual_verdict,
+                        baseline_faithfulness=base_c.faithfulness,
+                        candidate_faithfulness=cand_c.faithfulness,
+                        reason=(
+                            f"{base_c.actual_verdict.value} -> {cand_c.actual_verdict.value} "
+                            f"(expected {expected.value}; faithfulness "
+                            f"{base_c.faithfulness:.2f} -> {cand_c.faithfulness:.2f})"
+                        ),
+                    )
                 )
-            )
-        elif cand_rank > base_rank:
-            improvements.append(
-                CaseRegression(
-                    case_id=case_id,
-                    baseline_verdict=base_c.actual_verdict,
-                    candidate_verdict=cand_c.actual_verdict,
-                    baseline_faithfulness=base_c.faithfulness,
-                    candidate_faithfulness=cand_c.faithfulness,
-                    reason=(
-                        f"{base_c.actual_verdict.value} -> {cand_c.actual_verdict.value} "
-                        f"(faithfulness {base_c.faithfulness:.2f} -> {cand_c.faithfulness:.2f})"
-                    ),
+            elif not base_ok and cand_ok:
+                improvements.append(
+                    CaseRegression(
+                        case_id=case_id,
+                        baseline_verdict=base_c.actual_verdict,
+                        candidate_verdict=cand_c.actual_verdict,
+                        baseline_faithfulness=base_c.faithfulness,
+                        candidate_faithfulness=cand_c.faithfulness,
+                        reason=(
+                            f"{base_c.actual_verdict.value} -> {cand_c.actual_verdict.value} "
+                            f"(matched expected {expected.value}; faithfulness "
+                            f"{base_c.faithfulness:.2f} -> {cand_c.faithfulness:.2f})"
+                        ),
+                    )
                 )
-            )
+            elif not base_ok and not cand_ok and expected is not Verdict.UNSUPPORTED:
+                is_reg = (
+                    cand_rank > base_rank
+                    if expected is Verdict.CONTRADICTED
+                    else cand_rank < base_rank
+                )
+                is_imp = (
+                    cand_rank < base_rank
+                    if expected is Verdict.CONTRADICTED
+                    else cand_rank > base_rank
+                )
+                if is_reg:
+                    regressions.append(
+                        CaseRegression(
+                            case_id=case_id,
+                            baseline_verdict=base_c.actual_verdict,
+                            candidate_verdict=cand_c.actual_verdict,
+                            baseline_faithfulness=base_c.faithfulness,
+                            candidate_faithfulness=cand_c.faithfulness,
+                            reason=(
+                                f"{base_c.actual_verdict.value} -> {cand_c.actual_verdict.value} "
+                                f"(expected {expected.value}; faithfulness "
+                                f"{base_c.faithfulness:.2f} -> {cand_c.faithfulness:.2f})"
+                            ),
+                        )
+                    )
+                elif is_imp:
+                    improvements.append(
+                        CaseRegression(
+                            case_id=case_id,
+                            baseline_verdict=base_c.actual_verdict,
+                            candidate_verdict=cand_c.actual_verdict,
+                            baseline_faithfulness=base_c.faithfulness,
+                            candidate_faithfulness=cand_c.faithfulness,
+                            reason=(
+                                f"{base_c.actual_verdict.value} -> {cand_c.actual_verdict.value} "
+                                f"(expected {expected.value}; faithfulness "
+                                f"{base_c.faithfulness:.2f} -> {cand_c.faithfulness:.2f})"
+                            ),
+                        )
+                    )
+        else:
+            if cand_rank < base_rank:
+                regressions.append(
+                    CaseRegression(
+                        case_id=case_id,
+                        baseline_verdict=base_c.actual_verdict,
+                        candidate_verdict=cand_c.actual_verdict,
+                        baseline_faithfulness=base_c.faithfulness,
+                        candidate_faithfulness=cand_c.faithfulness,
+                        reason=(
+                            f"{base_c.actual_verdict.value} -> {cand_c.actual_verdict.value} "
+                            f"(faithfulness {base_c.faithfulness:.2f} -> {cand_c.faithfulness:.2f})"
+                        ),
+                    )
+                )
+            elif cand_rank > base_rank:
+                improvements.append(
+                    CaseRegression(
+                        case_id=case_id,
+                        baseline_verdict=base_c.actual_verdict,
+                        candidate_verdict=cand_c.actual_verdict,
+                        baseline_faithfulness=base_c.faithfulness,
+                        candidate_faithfulness=cand_c.faithfulness,
+                        reason=(
+                            f"{base_c.actual_verdict.value} -> {cand_c.actual_verdict.value} "
+                            f"(faithfulness {base_c.faithfulness:.2f} -> {cand_c.faithfulness:.2f})"
+                        ),
+                    )
+                )
 
     n_shared = len(shared_ids)
     base_faith = sum(base_map[cid].faithfulness for cid in shared_ids) / n_shared
@@ -344,13 +436,32 @@ def diff_eval_runs(
     delta_faith = cand_faith - base_faith
     delta_con = cand_con - base_con
 
+    if unexpected_ids:
+        n_unexpected = len(unexpected_ids)
+        unexpected_delta_faith = (
+            sum(cand_map[cid].faithfulness for cid in unexpected_ids) / n_unexpected
+            - sum(base_map[cid].faithfulness for cid in unexpected_ids) / n_unexpected
+        )
+        unexpected_delta_con = (
+            sum(cand_map[cid].contradiction_rate for cid in unexpected_ids) / n_unexpected
+            - sum(base_map[cid].contradiction_rate for cid in unexpected_ids) / n_unexpected
+        )
+    else:
+        unexpected_delta_faith = 0.0
+        unexpected_delta_con = 0.0
+
+    base_p50 = compute_percentile([base_map[cid].latency_ms for cid in shared_ids], 50.0)
+    cand_p50 = compute_percentile([cand_map[cid].latency_ms for cid in shared_ids], 50.0)
+    base_cost = sum(base_map[cid].cost_usd for cid in shared_ids)
+    cand_cost = sum(cand_map[cid].cost_usd for cid in shared_ids)
+
     gate_reasons: list[str] = []
     if eff_gate.fail_on_regression and regressions:
         gate_reasons.append(f"{len(regressions)} case regression(s) detected.")
-    if eff_gate.fail_on_new_contradiction and (new_contradictions or delta_con > 1e-9):
+    if eff_gate.fail_on_new_contradiction and (new_contradictions or unexpected_delta_con > 1e-9):
         gate_reasons.append(
             f"New contradiction(s) detected ({len(new_contradictions)} case(s), "
-            f"delta_contradiction_rate={delta_con:+.3f})."
+            f"delta_contradiction_rate={unexpected_delta_con:+.3f})."
         )
     if eff_gate.min_faithfulness is not None and cand_faith < eff_gate.min_faithfulness:
         gate_reasons.append(
@@ -359,10 +470,10 @@ def diff_eval_runs(
         )
     if (
         eff_gate.max_faithfulness_drop is not None
-        and -delta_faith > eff_gate.max_faithfulness_drop + 1e-9
+        and -unexpected_delta_faith > eff_gate.max_faithfulness_drop + 1e-9
     ):
         gate_reasons.append(
-            f"Faithfulness dropped by {-delta_faith:.3f} "
+            f"Faithfulness dropped by {-unexpected_delta_faith:.3f} "
             f"(max allowed {eff_gate.max_faithfulness_drop:.3f})."
         )
     if eff_gate.max_contradiction_rate is not None and cand_con > eff_gate.max_contradiction_rate:
@@ -381,8 +492,8 @@ def diff_eval_runs(
         baseline_contradiction_rate=round(base_con, 6),
         candidate_contradiction_rate=round(cand_con, 6),
         delta_contradiction_rate=round(delta_con, 6),
-        delta_latency_ms=round(candidate.p50_latency_ms - baseline.p50_latency_ms, 3),
-        delta_cost_usd=round(candidate.total_cost_usd - baseline.total_cost_usd, 8),
+        delta_latency_ms=round(cand_p50 - base_p50, 3),
+        delta_cost_usd=round(cand_cost - base_cost, 8),
         regressions=tuple(regressions),
         improvements=tuple(improvements),
         gate_passed=len(gate_reasons) == 0,

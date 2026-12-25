@@ -193,3 +193,115 @@ def test_failure_taxonomy_and_dual_operating_points() -> None:
     assert taxonomy["total_errors"] == 2
     assert taxonomy["categories"]["numeric_unit_or_rounding"]["false_negatives"] == 1
     assert taxonomy["categories"]["turkish_nli_boundary"]["false_negatives"] == 1
+
+
+def test_judge_to_probs_and_live_llm_modes() -> None:
+    from benchmarks.datasets import BenchmarkCase
+    from benchmarks.modes import _judge_to_probs, evaluate_mode
+
+    from veridiff.layers.llm_judge import LlmJudgeDecision
+    from veridiff.schemas import NliProbabilities
+
+    assert _judge_to_probs(Verdict.CONTRADICTED, 0.9) == pytest.approx((1, 0.9, 1, 0.9))
+    assert _judge_to_probs(Verdict.SUPPORTED, 0.8) == pytest.approx((0, 0.2, 0, 0.2))
+    assert _judge_to_probs(Verdict.UNSUPPORTED, 0.6) == pytest.approx((0, 0.3, 1, 0.6))
+    # Out-of-range confidence is clamped cleanly to [0, 1].
+    assert _judge_to_probs(Verdict.CONTRADICTED, 1.5) == (1, 1.0, 1, 1.0)
+    assert _judge_to_probs(Verdict.SUPPORTED, -0.5) == (0, 1.0, 0, 1.0)
+
+    class _GrayStubNli:
+        @property
+        def model_id(self) -> str:
+            return "gray-bench-stub"
+
+        def score_claim_spans(
+            self,
+            claim_text: str,
+            evidence_spans: object,
+            *,
+            context_prefix: str | None = None,
+            use_context: bool | None = None,
+        ) -> tuple[NliProbabilities, ...]:
+            assert isinstance(evidence_spans, (list, tuple))
+            return tuple(
+                NliProbabilities(entailment=0.40, neutral=0.35, contradiction=0.25)
+                for _ in evidence_spans
+            )
+
+    class _StubJudge:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def judge(
+            self,
+            claim_text: str,
+            evidence_texts: object,
+            *,
+            context_prefix: str | None = None,
+            numeric_note: str | None = None,
+            nli_probs: NliProbabilities | None = None,
+        ) -> LlmJudgeDecision:
+            self.calls += 1
+            verdict = Verdict.CONTRADICTED if "30 days" in claim_text else Verdict.SUPPORTED
+            return LlmJudgeDecision(
+                verdict=verdict,
+                confidence=0.92,
+                rationale="stubbed decision",
+                model="stub-judge",
+                estimated_cost_usd=0.0002,
+                input_tokens=150,
+                output_tokens=25,
+            )
+
+    cases = (
+        BenchmarkCase(
+            case_id="c1",
+            dataset="synth",
+            task_type="summary",
+            source="Returns are valid for 14 days.",
+            answer="Returns take 30 days.",
+            hallucinated=True,
+            expected_verdict=Verdict.CONTRADICTED,
+        ),
+        BenchmarkCase(
+            case_id="c2",
+            dataset="synth",
+            task_type="summary",
+            source="Shipping is free on all orders.",
+            answer="Shipping is free on all orders.",
+            hallucinated=False,
+            expected_verdict=Verdict.SUPPORTED,
+        ),
+    )
+
+    llm_judge = _StubJudge()
+    llm_res = evaluate_mode(
+        cases,
+        mode="llm_only",
+        dataset_name="synth",
+        llm_judge=llm_judge,
+    )
+    assert llm_res.cost_is_projected is False
+    assert llm_res.input_tokens == 300
+    assert llm_res.output_tokens == 50
+    assert llm_res.actual_total_cost_usd == pytest.approx(0.0004)
+    assert llm_res.cost_per_1k_claims_usd == pytest.approx(0.2)
+    assert llm_res.response_metrics.tp == 1
+    assert llm_res.response_metrics.tn == 1
+    assert llm_judge.calls == 2
+
+    hyb_judge = _StubJudge()
+    hyb_res = evaluate_mode(
+        cases,
+        mode="full_hybrid",
+        dataset_name="synth",
+        nli_scorer=_GrayStubNli(),
+        llm_judge=hyb_judge,
+    )
+    assert hyb_res.cost_is_projected is False
+    assert hyb_res.input_tokens == 300
+    assert hyb_res.output_tokens == 50
+    assert hyb_res.actual_total_cost_usd == pytest.approx(0.0004)
+    assert hyb_res.cost_per_1k_claims_usd == pytest.approx(0.2)
+    assert hyb_res.escalation_rate == pytest.approx(1.0)
+    assert hyb_judge.calls == 2

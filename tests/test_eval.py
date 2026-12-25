@@ -258,3 +258,181 @@ def test_format_verification_markdown_escapes_newlines_and_pipes() -> None:
     assert len(data_rows) == 1
     assert "Line one Line two \\| piped" in data_rows[0]
     assert "First Second \\| note" in data_rows[0]
+
+
+def test_eval_gate_config_rejects_invalid_and_non_finite_bounds() -> None:
+    for bad in (float("nan"), float("inf"), float("-inf"), -0.1, 1.5, True, False):
+        with pytest.raises(ValueError, match="min_faithfulness"):
+            EvalGateConfig(min_faithfulness=bad)
+        with pytest.raises(ValueError, match="max_faithfulness_drop"):
+            EvalGateConfig(max_faithfulness_drop=bad)
+        with pytest.raises(ValueError, match="max_contradiction_rate"):
+            EvalGateConfig(max_contradiction_rate=bad)
+
+
+def test_diff_eval_runs_uses_shared_ids_for_latency_and_cost() -> None:
+    from veridiff import StoredEvalCase, StoredEvalRun
+
+    def _mk_stored(
+        case_id: str,
+        latency_ms: float,
+        cost_usd: float,
+        verdict: Verdict = Verdict.SUPPORTED,
+    ) -> StoredEvalCase:
+        report = VerificationReport.from_claims([])
+        return StoredEvalCase(
+            case_id=case_id,
+            answer="ans",
+            sources=("src",),
+            expected_verdict=None,
+            actual_verdict=verdict,
+            faithfulness=1.0 if verdict is Verdict.SUPPORTED else 0.0,
+            contradiction_rate=1.0 if verdict is Verdict.CONTRADICTED else 0.0,
+            unsupported_rate=1.0 if verdict is Verdict.UNSUPPORTED else 0.0,
+            latency_ms=latency_ms,
+            cost_usd=cost_usd,
+            report=report,
+        )
+
+    base = StoredEvalRun(
+        run_tag="base",
+        cases=(
+            _mk_stored("c1", latency_ms=10.0, cost_usd=1.00),
+            _mk_stored("c2", latency_ms=50.0, cost_usd=0.25),
+        ),
+        mean_faithfulness=1.0,
+        mean_contradiction_rate=0.0,
+        mean_unsupported_rate=0.0,
+        p50_latency_ms=30.0,
+        p95_latency_ms=48.0,
+        total_cost_usd=1.25,
+        peak_ram_mb=100.0,
+    )
+    cand = StoredEvalRun(
+        run_tag="cand",
+        cases=(
+            _mk_stored("c2", latency_ms=70.0, cost_usd=0.40),
+            _mk_stored("c3", latency_ms=500.0, cost_usd=5.00),
+        ),
+        mean_faithfulness=1.0,
+        mean_contradiction_rate=0.0,
+        mean_unsupported_rate=0.0,
+        p50_latency_ms=285.0,
+        p95_latency_ms=478.5,
+        total_cost_usd=5.40,
+        peak_ram_mb=100.0,
+    )
+
+    diff = diff_eval_runs(base, cand)
+    assert diff.total_cases == 1
+    assert diff.delta_latency_ms == pytest.approx(20.0)
+    assert diff.delta_cost_usd == pytest.approx(0.15)
+    assert diff.gate_passed is True
+
+
+def test_diff_eval_runs_honors_expected_verdict_contradicted() -> None:
+    from veridiff import StoredEvalCase, StoredEvalRun
+
+    def _mk_case(
+        case_id: str,
+        actual: Verdict,
+        expected: Verdict | None,
+    ) -> StoredEvalCase:
+        return StoredEvalCase(
+            case_id=case_id,
+            answer="ans",
+            sources=("src",),
+            expected_verdict=expected,
+            actual_verdict=actual,
+            faithfulness=1.0 if actual is Verdict.SUPPORTED else 0.0,
+            contradiction_rate=1.0 if actual is Verdict.CONTRADICTED else 0.0,
+            unsupported_rate=1.0 if actual is Verdict.UNSUPPORTED else 0.0,
+            latency_ms=10.0,
+            cost_usd=0.0,
+            report=VerificationReport.from_claims([]),
+        )
+
+    # Catching a known hallucination (SUPPORTED -> CONTRADICTED) is an improvement and passes gate.
+    base_miss = StoredEvalRun(
+        run_tag="base-miss",
+        cases=(_mk_case("halluc-1", Verdict.SUPPORTED, Verdict.CONTRADICTED),),
+        mean_faithfulness=1.0,
+        mean_contradiction_rate=0.0,
+        mean_unsupported_rate=0.0,
+        p50_latency_ms=10.0,
+        p95_latency_ms=10.0,
+        total_cost_usd=0.0,
+        peak_ram_mb=100.0,
+    )
+    cand_catch = StoredEvalRun(
+        run_tag="cand-catch",
+        cases=(_mk_case("halluc-1", Verdict.CONTRADICTED, Verdict.CONTRADICTED),),
+        mean_faithfulness=0.0,
+        mean_contradiction_rate=1.0,
+        mean_unsupported_rate=0.0,
+        p50_latency_ms=10.0,
+        p95_latency_ms=10.0,
+        total_cost_usd=0.0,
+        peak_ram_mb=100.0,
+    )
+    improved = diff_eval_runs(base_miss, cand_catch)
+    assert improved.gate_passed is True
+    assert len(improved.regressions) == 0
+    assert len(improved.improvements) == 1
+    assert "matched expected CONTRADICTED" in (improved.improvements[0].reason or "")
+
+    # Missing a previously caught hallucination (CONTRADICTED -> SUPPORTED) is a regression.
+    regressed = diff_eval_runs(cand_catch, base_miss)
+    assert regressed.gate_passed is False
+    assert len(regressed.regressions) == 1
+    assert len(regressed.improvements) == 0
+    assert "expected CONTRADICTED" in (regressed.regressions[0].reason or "")
+
+    # Partial miss movement on expected=CONTRADICTED (UNSUPPORTED -> SUPPORTED is regression).
+    base_unsup = StoredEvalRun(
+        run_tag="base-unsup",
+        cases=(_mk_case("halluc-1", Verdict.UNSUPPORTED, Verdict.CONTRADICTED),),
+        mean_faithfulness=0.0,
+        mean_contradiction_rate=0.0,
+        mean_unsupported_rate=1.0,
+        p50_latency_ms=10.0,
+        p95_latency_ms=10.0,
+        total_cost_usd=0.0,
+        peak_ram_mb=100.0,
+    )
+    partial_reg = diff_eval_runs(base_unsup, base_miss)
+    assert partial_reg.gate_passed is False
+    assert len(partial_reg.regressions) == 1
+    assert len(partial_reg.improvements) == 0
+
+    partial_imp = diff_eval_runs(base_miss, base_unsup)
+    assert partial_imp.gate_passed is True
+    assert len(partial_imp.regressions) == 0
+    assert len(partial_imp.improvements) == 1
+
+    # Both-wrong movement on expected=UNSUPPORTED (CONTRADICTED -> SUPPORTED) stays neutral.
+    u_con = StoredEvalRun(
+        run_tag="u-con",
+        cases=(_mk_case("unsup-1", Verdict.CONTRADICTED, Verdict.UNSUPPORTED),),
+        mean_faithfulness=0.0,
+        mean_contradiction_rate=1.0,
+        mean_unsupported_rate=0.0,
+        p50_latency_ms=10.0,
+        p95_latency_ms=10.0,
+        total_cost_usd=0.0,
+        peak_ram_mb=100.0,
+    )
+    u_sup = StoredEvalRun(
+        run_tag="u-sup",
+        cases=(_mk_case("unsup-1", Verdict.SUPPORTED, Verdict.UNSUPPORTED),),
+        mean_faithfulness=1.0,
+        mean_contradiction_rate=0.0,
+        mean_unsupported_rate=0.0,
+        p50_latency_ms=10.0,
+        p95_latency_ms=10.0,
+        total_cost_usd=0.0,
+        peak_ram_mb=100.0,
+    )
+    neutral_unsup = diff_eval_runs(u_con, u_sup)
+    assert len(neutral_unsup.regressions) == 0
+    assert len(neutral_unsup.improvements) == 0

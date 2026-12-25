@@ -269,6 +269,9 @@
     if (!state.health || !state.health.local_files_only) {
       return null;
     }
+    if (language === "en" && !state.health.en_model_cached) {
+      return "EN model is not cached locally in offline mode. Cache Xenova/nli-deberta-v3-small first.";
+    }
     if (language === "en_accurate" && !state.health.en_accurate_model_cached) {
       return "EN Accurate (Tasksource-NLI) model is not cached locally in offline mode. Switch Model profile to EN or cache it first.";
     }
